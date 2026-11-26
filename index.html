@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=v37">
+<link rel="stylesheet" href="css/style.css?v=v38">
 </head>
 <body>
 
@@ -186,28 +186,67 @@
       <div class="view-head">
         <span class="eyebrow">What if</span>
         <h2>How other forecasts change</h2>
-        <p class="view-lede">What would next year look like if one variable were different today? Pick a country and a variable, and the chart shows how next year's predicted value changes for every variable it has an edge into, if it stood half a standard deviation higher or lower. The responses are read from the same fitted relationships the matrix and the effect curves show, at this country's own position on each curve. These are one-year, direct effects, so they are small: a half standard deviation shift in one variable typically moves another by about one hundredth of a standard deviation the following year.</p>
-      </div>
-      <div class="controls-row">
-        <label class="ctl-label" for="wi-country">Country</label>
-        <select id="wi-country" class="ctl-select" aria-label="Country"></select>
-        <label class="ctl-label" for="wi-source">Variable that changes</label>
-        <select id="wi-source" class="ctl-select" aria-label="Variable that changes"></select>
-        <label class="ctl-label" for="wi-dir">Direction</label>
-        <select id="wi-dir" class="ctl-select" aria-label="Direction">
-          <option value="rise">Higher (+0.5 SD)</option>
-          <option value="fall">Lower (−0.5 SD)</option>
-        </select>
-        <label class="ctl-toggle"><input type="checkbox" id="wi-majority"> Show majority edges (2 of 3 fits)</label>
-      </div>
-      <div id="wi-status" class="validation-block" hidden></div>
-      <div id="wi-charts">
-        <div class="chart-card"><svg id="wi-resp-chart" class="chart chart-tall" role="img" aria-label="Responses of other variables"></svg>
-          <div class="chart-legend" id="wi-resp-legend"></div>
+        <div class="controls-row wi-mode-row">
+          <span class="seg-toggle" role="group" aria-label="What-if mode">
+            <button class="seg on" id="wi-mode-single" aria-pressed="true">One variable, all its effects</button>
+            <button class="seg" id="wi-mode-multi" aria-pressed="false">Up to three variables, one index</button>
+          </span>
         </div>
-        <p class="footnote" id="wi-resp-note"></p>
+        <p class="view-lede" id="wi-lede-single">What would next year look like if one variable were different today? Pick a country and a variable, and the chart shows how next year's predicted value changes for every variable it has an edge into, if it stood half a standard deviation higher or lower. The responses are read from the same fitted relationships the matrix and the effect curves show, at this country's own position on each curve. These are one-year, direct effects, so they are small: a half standard deviation shift in one variable typically moves another by about one hundredth of a standard deviation the following year.</p>
+        <p class="view-lede" id="wi-lede-multi" hidden>Choose an index and up to three variables. Each variable is moved half a standard deviation up or down. The left panel shows how the index usually moves in the same year when such changes happen. The right panel shows what each variable's own link to the index implies for the following year.</p>
       </div>
-      <p class="footnote" id="wi-def"></p>
+      <div id="wi-single">
+        <div class="controls-row">
+          <label class="ctl-label" for="wi-country">Country</label>
+          <select id="wi-country" class="ctl-select" aria-label="Country"></select>
+          <label class="ctl-label" for="wi-source">Variable that changes</label>
+          <select id="wi-source" class="ctl-select" aria-label="Variable that changes"></select>
+          <label class="ctl-label" for="wi-dir">Direction</label>
+          <select id="wi-dir" class="ctl-select" aria-label="Direction">
+            <option value="rise">Higher (+0.5 SD)</option>
+            <option value="fall">Lower (−0.5 SD)</option>
+          </select>
+          <label class="ctl-toggle"><input type="checkbox" id="wi-majority"> Show majority edges (2 of 3 fits)</label>
+        </div>
+        <div id="wi-status" class="validation-block" hidden></div>
+        <div id="wi-charts">
+          <div class="chart-card"><svg id="wi-resp-chart" class="chart chart-tall" role="img" aria-label="Responses of other variables"></svg>
+            <div class="chart-legend" id="wi-resp-legend"></div>
+          </div>
+          <p class="footnote" id="wi-resp-note"></p>
+        </div>
+        <p class="footnote" id="wi-def"></p>
+      </div>
+      <div id="wi-multi" hidden>
+        <div class="controls-row">
+          <label class="ctl-label" for="wm-country">Country</label>
+          <select id="wm-country" class="ctl-select" aria-label="Country"></select>
+          <label class="ctl-label" for="wm-target">Index</label>
+          <select id="wm-target" class="ctl-select" aria-label="Index"></select>
+          <label class="ctl-toggle"><input type="checkbox" id="wm-majority"> Show majority edges (2 of 3 fits)</label>
+        </div>
+        <div id="wm-picks" class="wm-picks"></div>
+        <div class="controls-row">
+          <button class="btn-quiet" id="wm-add">Add a variable</button>
+        </div>
+        <div id="wm-status" class="validation-block" hidden></div>
+        <div id="wm-results">
+          <p class="wm-plaus" id="wm-plaus"></p>
+          <div class="wm-cols">
+            <div class="wm-panel">
+              <h4>Same year: association</h4>
+              <div class="chart-card"><svg id="wm-same-chart" class="chart" role="img" aria-label="Same-year association"></svg></div>
+              <p class="footnote" id="wm-same-note"></p>
+            </div>
+            <div class="wm-panel">
+              <h4>Next year: direct response</h4>
+              <div class="chart-card"><svg id="wm-next-chart" class="chart" role="img" aria-label="Next-year direct response"></svg></div>
+              <p class="footnote" id="wm-next-note"></p>
+            </div>
+          </div>
+          <div class="chart-legend" id="wm-legend"></div>
+        </div>
+      </div>
     </section>
 
     <section class="view" id="view-guide" hidden>
@@ -234,8 +273,8 @@
   <span id="build-stamp" class="build-stamp"></span></p>
 </footer>
 
-<script src="js/app.js?v=v37"></script>
-<script src="js/assistant.js?v=v37"></script>
+<script src="js/app.js?v=v38"></script>
+<script src="js/assistant.js?v=v38"></script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "b9f606f93e544768a5f7e9b1f9eb1322"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

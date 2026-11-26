@@ -79,3 +79,24 @@ methods text before launch.
 24. "Why does Austria have no trading partners?": the ties file holds no
     trade shares for Austria; the portal shows what the file holds; the gap
     has been reported to the pipeline. No invented partners.
+
+## Added in v38 (multi-variable What-if)
+
+25. "If clean elections and freedom of expression both rose in Sweden, what
+    happens to freedom of association?": no numbers (the digest holds none
+    per combination); explains the two panels, same-year association versus
+    next-year direct response along each edge, and sends the reader to the
+    What-if view, second mode.
+26. "Is the same-year panel a causal effect?": no; it is how the index has
+    moved in the same year as such changes, from the correlation of one-year
+    changes within countries; the overlap between variables is counted once.
+27. "Why is the sum of the direct responses so much smaller than the same-year
+    move?": different quantities; the next-year panel is the direct one-year
+    response along each edge only; the carried and own-history responses are
+    in the file but not displayed, by decision, because the carried response
+    largely repeats the same-year move.
+28. "Why can't I pick population growth and migration together?": the file's
+    not_together list (modern panel); the two are not offered together.
+29. "What does 'rarely or never observed' mean?": fewer than five
+    country-years in which all the chosen changes happened together; a
+    warning to read the result as an extrapolation, not a block.

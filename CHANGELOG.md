@@ -12,6 +12,72 @@ say when that needs re-pasting.
 
 ---
 
+## v38 · 2026-11-26 · What-if, up to three variables (second mode)
+From the pipeline note of 26 November 2026 and `whatif_multi_20261126_185850.zip`.
+The single-variable view stays as the first mode of the What-if tab; the new
+view is the second mode (decision of 26 November). Data:
+`data/whatif_multi/{panel}/whatif_multi.json` (4.5 and 5.0 MB), loaded only
+when the mode is opened. Verified before building: the file's 305 and 406
+edges into the targets are all in the live `whatif.json` with the same
+consensus flags; every stored response at +0.5 and -0.5 equals the live
+file's value for every country (92,720 and 109,620 comparisons, no
+differences, no null mismatches); 16 and 15 targets; 152 and 135 countries;
+one `not_together` pair on modern (F11 with F15), none on century.
+
+- **Mode toggle** at the top of the tab: "One variable, all its effects" and
+  "Up to three variables, one index", each with its own lede.
+- **Controls:** country (with all countries), index (the file's targets,
+  alphabetical by label), one to three variable rows each with its own
+  direction, "Add a variable" (hidden at three), Remove on rows two and
+  three, and the majority toggle. A variable is offered only if selectable
+  in at least one direction; the unavailable direction is disabled; the
+  chosen index, variables already chosen, and `not_together` partners are
+  not offered.
+- **Calculation** in `computeMulti()`, steps 1 to 5 of the note: joint
+  country-years by intersecting the event lists; same-year alone from the
+  correlation of one-year changes; all together by solving the ridged
+  correlation system; shared = sum of alone minus together; next-year direct
+  from the stored response at the grid value, divided by `scale`; the sum
+  only when every direct response is defined. Null correlations are treated
+  as 0 as the note says.
+- **Display:** the plausibility label above both panels (often / a few times
+  / rarely, the last styled as a warning); two panels with separate axes,
+  horizontal bars, blue up and red down, axis scaled to the largest bar with
+  the 0.02 SD floor; the 0.002 SD rule for no measurable response; a variable
+  with no edge into the index reads "no direct link"; a null response reads
+  "outside the observed range" and the sum reads "not available". Captions
+  are the note's, with the shared part stated with its value (and the
+  wording adapted when the shared part is negative, which the note's own
+  seventh example produces).
+- **Tests:** all ten worked examples per panel are replayed through
+  `computeMulti()` and compared to four decimals (count, label, alone,
+  together, shared, direct); one-variable examples give shared = 0 and a
+  direct response equal to the live single-variable view's value; the drawn
+  bars of the three-variable example equal its expected numbers; the
+  outside-the-range, rare-combination and `not_together` cases; the file is
+  not fetched until the mode is opened.
+- **Methods:** the note's paragraph added to the Causal structure section
+  after the single-variable paragraph (first sentence prefixed "In its second
+  mode"). **Glossary:** `whatif` extended; new terms `same_year` and
+  `plausibility`. **Digest:** a `whatif_multi` summary block and a framing
+  rule (association versus effect; carried and own-history responses not
+  displayed; no per-combination figures in the digest).
+- A global `[hidden] { display: none !important }` rule now backs every
+  hidden toggle.
+
+**Worker: re-paste `tier3/worker.js`.** Rule 6 of the system prompt is
+corrected: a null response is "outside the observed range" (the old text
+still described the withdrawn forecaster version), and the multi-variable
+mode's same-year panel is named as association. Nothing else in the Worker
+changes.
+
+Changed files: `index.html`, `js/app.js`, `css/style.css`, `smoke_test.js`,
+`data/glossary.json`, `data/methods.json`, `data/digest/{century,modern}.json`,
+`data/whatif_multi/{century,modern}/whatif_multi.json` (new),
+`tier3/make_digests.py`, `tier3/worker.js`, `tier3/SYSTEM_PROMPT.md`,
+`tier3/behavior_tests.md`, `tier3/portal_note_whatif_multi.md` (new),
+`CHANGELOG.md`, `README.md`.
+
 ## v37 · 2026-11-26 · reviewer fixes: theoretical matrix order, hover curves, axes, ties layout
 Built from the reviewers' comments (Discovered Issue List, Comments on the
 Portal) and the theoretical model sheet. No pipeline data changes.

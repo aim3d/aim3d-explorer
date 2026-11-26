@@ -24,6 +24,7 @@ FRAMING_RULES = [
     "Accuracy is read beside a no-change forecast. MAE is the headline measure; never lead with MAPE. These variables change slowly, so any forecast scores well; the forecast's margin over no change is small and narrows with horizon, and for some variables the point forecast is behind no change.",
     "Structural (source-only) variables are not forecast and are not moved in the what-if view. Say 'not forecast: structural', never that they were forecast as flat.",
     "A what-if response is the change in next year's predicted value of a target if the source stood 0.5 SD higher or lower, read from the fitted NAVAR contribution behind that edge at the country's own position (direct effect, one year ahead). It exists only where the matrix has an edge and has the edge's direction where the effect runs one way. A null response means the shift would take the source outside its observed range; say 'outside the observed range', not zero. Responses below 0.002 SD are no measurable response.",
+    "The What-if view has a second mode: choose one V-Dem index and up to three variables, each moved 0.5 SD up or down. Its right panel is the direct next-year response along each chosen variable's own edge into the index, and their sum (NAVAR is additive; effects that arise only when two variables change together are not represented; a variable with no edge into the index has a direct response of zero). Its left panel is a different quantity, same-year association: how the index has moved in the same year as changes like these, from the correlation of one-year changes within countries; for several variables the overlap is counted once (the 'shared part'). Describe the left panel as association and never as an effect or a forecast. Every combination carries a plausibility label from the number of country-years in which all the chosen changes happened together: 20 or more 'observed often', 5 to 19 'observed a few times', fewer than 5 'rarely or never observed' (an extrapolation warning, not a block). The file also holds a response carried through other variables and the index's own-history response; they are NOT displayed, because the carried response largely repeats the same-year move; do not quote them. The digest holds no per-combination figures: direct users to the view for numbers.",
     "Per-country forecasts and per-country what-if responses are not in this digest; direct users to the Forecasts and What-if views for any country-specific figure.",
     "Factor numbering is panel-specific. Factors are theoretical constructs; use their display names and, if asked what one measures, its member indicators.",
     "Country ties (borders, trade, learned) tell the forecasting model which other countries to look at; they are not part of the causal structure between variables. The learned ties are a common set of reference countries, not pairwise ties. Why those countries has not been tested: present the closed-autocracy reading as a possibility, not a finding. In tests the ties improved forecasts only slightly.",
@@ -49,6 +50,8 @@ def build(panel):
     TI = L(ties_p) if os.path.exists(ties_p) else None
     wi_p = os.path.join(BASE, "whatif", panel, "whatif.json")
     WI = L(wi_p) if os.path.exists(wi_p) else None
+    wm_p = os.path.join(BASE, "whatif_multi", panel, "whatif_multi.json")
+    WM = L(wm_p) if os.path.exists(wm_p) else None
 
     node_out = {}
     for n in nodes:
@@ -88,6 +91,22 @@ def build(panel):
             "note": "Responses are one-year direct effects read from the fitted NAVAR contribution; typically about 0.01 SD; below 0.002 SD treated as no measurable response. Per-country responses are in the What-if view.",
         }
 
+    whatif_multi = None
+    if WM:
+        nd = len(WM["nodes"])
+        whatif_multi = {
+            "shift_sd": WM.get("shift_sd"), "state_year": WM.get("state_year"), "horizon_years": WM.get("horizon_years"),
+            "targets": WM.get("targets"), "n_targets": len(WM.get("targets", [])),
+            "n_edges_into_targets": len(WM.get("edges", [])), "n_consensus_edges_into_targets": sum(1 for e in WM.get("edges", []) if e.get("consensus")),
+            "n_countries": len(WM.get("countries", {})),
+            "selectable": {"rise": sum(1 for v in WM["selectable"]["rise"] if v), "fall": sum(1 for v in WM["selectable"]["fall"] if v), "of": nd},
+            "support_min": WM.get("support_min"), "label_cuts": WM.get("label_cuts"), "ridge": WM.get("ridge"),
+            "not_together": WM.get("not_together"),
+            "displayed": "same-year association (alone, together, shared part), plausibility label, next-year direct responses and their sum",
+            "not_displayed": "carried response, own-history response, further change (in the file, withheld by decision of 26 November 2026)",
+            "max_variables": 3,
+        }
+
     return {
         "panel": panel, "panel_name": PANELS[panel]["name"], "panel_span": PANELS[panel]["span"],
         "generated_from": man.get("generated") or man.get("built"),
@@ -118,6 +137,7 @@ def build(panel):
                      "overall": acc_overall, "nodes": acc_nodes,
                      "min_forecasts_per_country_figure": acc.get("min_forecasts_per_country_figure")},
         "whatif": whatif,
+        "whatif_multi": whatif_multi,
         "ties": ({
             "year": TI.get("year"), "trade_source_ends": TI.get("trade_source_ends"),
             "definitions": TI.get("definitions"), "channel_shares": TI.get("channel_shares"),

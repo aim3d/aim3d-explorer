@@ -304,13 +304,48 @@
           "id": "whatif",
           "term": "What-if response",
           "aliases": [
-            "what-if",
-            "what-if response",
+            "direct response",
+            "multi-variable what-if",
+            "next year",
+            "response",
+            "up to three variables",
             "what if",
-            "response"
+            "what-if",
+            "what-if response"
           ],
-          "short": "The change in next year's predicted value of each variable a chosen one has an edge into, if that variable stood half a standard deviation higher or lower. Read from the same fitted relationship as the effect curve, at the country's own position on it. Direct effects, one year ahead.",
-          "long": "To show what a change in one variable implies for the others, the fitted structure is read directly. For a country and a source variable, the country's last three observed years are taken, the source is shifted by half a standard deviation, upward and separately downward, and the change in next year's predicted value of every variable the source has an edge into is computed. The response is the change in the source's fitted contribution to that target, the same function the effect curve draws, evaluated at the country's own position and averaged over the three fitted models. A response therefore exists only where there is an edge, it has the edge's direction where the effect runs one way, and it differs between countries because the curves are nonlinear: on a saturating edge a country already at a high level responds little, and on a sign-changing edge the direction depends on where the country sits. A shift is shown only if it keeps the source inside the range ever observed for it. Responses are one-year, direct effects, so they are small: typically about one hundredth of a standard deviation. Responses below 0.002 are shown as no measurable response."
+          "short": "The change in next year's predicted value along an edge, if the source stood half a standard deviation higher or lower, read from the fitted relationship at the country's own position. One mode shows every variable a chosen one has an edge into; the other shows one index for up to three chosen variables, beside how that index has moved in the same year as such changes.",
+          "long": "To show what a change in one variable implies for the others, the fitted structure is read directly. For a country and a source variable, the country's last three observed years are taken, the source is shifted by half a standard deviation, upward and separately downward, and the change in next year's predicted value of every variable the source has an edge into is computed. The response is the change in the source's fitted contribution to that target, the same function the effect curve draws, evaluated at the country's own position and averaged over the three fitted models. A response therefore exists only where there is an edge, it has the edge's direction where the effect runs one way, and it differs between countries because the curves are nonlinear: on a saturating edge a country already at a high level responds little, and on a sign-changing edge the direction depends on where the country sits. A shift is shown only if it keeps the source inside the range ever observed for it. Responses are one-year, direct effects, so they are small: typically about one hundredth of a standard deviation. Responses below 0.002 are shown as no measurable response. The view's second mode turns the question round: choose one of the V-Dem indices and up to three variables. Its right panel gives each variable's direct response along its own edge into the index, and their sum (the model is additive, so effects that arise only when two variables change together are not represented). Its left panel is a different quantity: how the index has moved in the same year as changes like these, computed from the correlation of one-year changes within countries. That is association, not an effect. The responses carried through other variables, and the index's own-history response, are in the data file but not displayed, because the carried response largely repeats the same-year move."
+        },
+        {
+          "id": "same_year",
+          "term": "Same-year association (what-if)",
+          "aliases": [
+            "same year",
+            "same-year",
+            "association",
+            "together",
+            "alone",
+            "overlap",
+            "shared part",
+            "comove",
+            "co-movement"
+          ],
+          "short": "How an index has moved in the same year as changes like the chosen ones, across all countries and years, from the correlation of one-year changes within countries. It describes what tends to happen together; it does not say that one causes the other.",
+          "long": "For the chosen index and each chosen variable, the expected same-year move of the index is the correlation of their one-year changes, scaled by the two standard deviations and by the half-standard-deviation shift. For all the chosen variables together, the same correlations are solved as a small linear system (with a slight ridge of 0.02 for stability), so the overlap between variables that tend to move at the same time is counted once. The shared part is the sum of the separate figures minus the joint one; it is positive when the variables usually move together and can be negative when changes of the chosen kinds in the chosen directions seldom coincide. Most years nothing moves, so these figures reflect the years in which something did."
+        },
+        {
+          "id": "plausibility",
+          "term": "Plausibility label (what-if)",
+          "aliases": [
+            "plausibility",
+            "observed often",
+            "observed a few times",
+            "rarely or never observed",
+            "country-years",
+            "extrapolation"
+          ],
+          "short": "How many country-years saw all of the chosen changes in the same year: 20 or more is 'observed often', 5 to 19 'observed a few times', fewer than 5 'rarely or never observed'. The last is a warning to read the result as an extrapolation, not a block.",
+          "long": "Each variable's rises and falls of at least half a standard deviation in one year are listed by country-year. For a combination, the lists are intersected by direction; the size of the intersection is the number of country-years in which all of the chosen changes happened together. A variable is offered in a direction only if that move has been observed at least twenty times on its own. The label is shown above both panels with the count."
         }
       ]
     },

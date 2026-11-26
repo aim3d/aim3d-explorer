@@ -1,11 +1,11 @@
-/* AIM-3D Explorer, static results explorer. BUILD v37 (2026-11-26)
+/* AIM-3D Explorer, static results explorer. BUILD v38 (2026-11-26)
    v3 release: the aggregate democracy index is gone; edges carry signs; the
    matrix follows an exported order; forecasts come from one neural
    forecaster; dynamics are what-if responses from that forecaster.
    The portal reads committed files only and computes no statistics. */
 "use strict";
 
-const BUILD = "v37";
+const BUILD = "v38";
 const BUILD_DATE = "2026-11-26";
 
 /* Panel ids are kept as before for the UI; data directories use the short
@@ -44,6 +44,11 @@ const S = {
   wiCountry: "all",  // country id (string) or "all"
   wiSource: null,
   wiDir: "rise",
+  wiMode: "single",  // "single" (one variable, all its effects) or "multi" (up to three variables, one index)
+  whatifMulti: {},   // per-panel file, lazy
+  wmCountry: "all",
+  wmTarget: null,
+  wmPicks: [],       // [{id, dir}] with dir +1 or -1
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1252,7 +1257,7 @@ async function showView(view) {
   else if (view === "ice") { populateIceSelect(); renderICE(); }
   else if (view === "forecasts") renderForecasts();
   else if (view === "ties") await renderTies();
-  else if (view === "whatif") renderWhatIf();
+  else if (view === "whatif") await renderWhatIfView();
   else if (view === "guide") renderGuide();
   else if (view === "methods") renderMethods();
   annotateView(`view-${view}`);
@@ -1287,6 +1292,18 @@ function init() {
   $("wi-source").addEventListener("change", (e) => { S.wiSource = e.target.value; renderWhatIf(); });
   $("wi-dir").addEventListener("change", (e) => { S.wiDir = e.target.value; renderWhatIf(); });
   $("wi-majority").addEventListener("change", renderWhatIf);
+  $("wi-mode-single").addEventListener("click", () => { setWhatIfMode("single"); renderWhatIfView(); });
+  $("wi-mode-multi").addEventListener("click", () => { setWhatIfMode("multi"); renderWhatIfView(); });
+  $("wm-country").addEventListener("change", (e) => { S.wmCountry = e.target.value; renderWhatIfMulti(); });
+  $("wm-target").addEventListener("change", (e) => { S.wmTarget = e.target.value; renderWhatIfMulti(); });
+  $("wm-majority").addEventListener("change", renderWhatIfMulti);
+  $("wm-add").addEventListener("click", () => {
+    const M = S.whatifMulti[S.panel]; if (!M || S.wmPicks.length >= WM_MAX_PICKS) return;
+    const offer = wmOfferable(M, S.wmPicks.length); if (!offer.length) return;
+    const ix = {}; M.nodes.forEach((n, i) => (ix[n] = i));
+    S.wmPicks.push({ id: offer[0], dir: M.selectable.rise[ix[offer[0]]] ? 1 : -1 });
+    renderWhatIfMulti();
+  });
   $("fc-btn-accuracy").addEventListener("click", () => {
     const b = $("fc-accuracy"); b.hidden = !b.hidden;
     $("fc-btn-accuracy").setAttribute("aria-expanded", String(!b.hidden));
@@ -1301,6 +1318,7 @@ function init() {
 }
 
 window.S = S;
+window.computeMulti = computeMulti; // exposed for the test suite, which replays the file's worked examples
 document.addEventListener("DOMContentLoaded", init);
 
 
@@ -1737,3 +1755,313 @@ function drawWhatIfBars(drawn, byId, label, isAll, C, outside) {
     (outside ? ` ${outside} ${outside === 1 ? "edge is" : "edges are"} not shown because the shift would take ${label} outside its observed range${C ? ` for ${C.name}` : ""}.` : "");
 }
 
+
+/* ─────────────── View: What if, up to three variables ───────────────
+   Pipeline note of 26 November 2026. One file per panel
+   (data/whatif_multi/{panel}/whatif_multi.json), loaded when the mode is
+   opened. The portal computes the four steps of the note from the file's
+   correlations, event lists and stored responses; the file's own worked
+   examples are replayed through this code by the test suite. The carried
+   and own-history responses in the file are not displayed (decision of
+   26 November). */
+
+const WM_MAX_PICKS = 3;
+const WORDS = ["No", "One", "Two", "Three"];
+
+async function loadWhatIfMulti(panel) {
+  if (panel in S.whatifMulti) return S.whatifMulti[panel];
+  $("loading").hidden = false;
+  try {
+    const r = await fetch(`data/whatif_multi/${DIR(panel)}/whatif_multi.json`);
+    S.whatifMulti[panel] = r.ok ? await r.json() : null;
+  } catch (e) { S.whatifMulti[panel] = null; }
+  $("loading").hidden = true;
+  return S.whatifMulti[panel];
+}
+
+/* Solve R w = b for a 1 to 3 equation system (Gaussian elimination with
+   partial pivoting). R is symmetric positive definite after the ridge. */
+function solveSmall(R, b) {
+  const n = b.length;
+  const A = R.map((row, i) => row.slice().concat([b[i]]));
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = c + 1; r < n; r++) {
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k <= n; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  const w = new Array(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let sum = A[r][n];
+    for (let k = r + 1; k < n; k++) sum -= A[r][k] * w[k];
+    w[r] = sum / A[r][r];
+  }
+  return w;
+}
+
+/* The calculation of the note, steps 1 to 5. picks: [{id, dir}] with dir
+   +1 or -1; country: "all" or a country id; majority: include majority
+   edges. Returns numbers in standard deviations of the index. */
+function computeMulti(M, target, picks, country, majority) {
+  const ix = {}; M.nodes.forEach((n, i) => (ix[n] = i));
+  const y = ix[target];
+  const C = M.comove.corr, sd = M.comove.sd;
+  const corr = (i, j) => { const v = C[i][j]; return v === null || v === undefined ? 0 : v; };
+  const S_ = picks.map((p) => ix[p.id]);
+  const d = picks.map((p) => M.shift_sd * p.dir);
+
+  // Step 1: country-years in which all chosen changes happened together.
+  let joint = null;
+  picks.forEach((p) => {
+    const list = M.events[p.dir > 0 ? "rise" : "fall"][ix[p.id]] || [];
+    const set = new Set(list);
+    joint = joint === null ? set : new Set([...joint].filter((r) => set.has(r)));
+  });
+  const nJoint = joint ? joint.size : 0;
+  const cuts = M.label_cuts || [20, 5];
+  const label = nJoint >= cuts[0] ? "often" : (nJoint >= cuts[1] ? "few" : "rare");
+
+  // Step 2: same year, each variable alone.
+  const alone = S_.map((i, k) => sd[y] * corr(y, i) * d[k] / sd[i]);
+
+  // Step 3: same year, all together.
+  const n = S_.length;
+  const R = S_.map((i, a) => S_.map((j, b) => (1 - M.ridge) * corr(i, j) + (a === b ? M.ridge : 0)));
+  const w = solveSmall(R, S_.map((i, k) => d[k] / sd[i]));
+  const together = sd[y] * S_.reduce((acc, i, k) => acc + corr(y, i) * w[k], 0);
+  const shared = alone.reduce((a, b) => a + b, 0) - together;
+
+  // Step 4: next year, direct, along each chosen variable's own edge into the index.
+  const G = M.grid.length;
+  const gIdx = (v) => M.grid.findIndex((g) => Math.abs(g - v) < 1e-9);
+  const resp = country === "all" ? M.all.r : (M.countries[country] ? M.countries[country].r : null);
+  const direct = picks.map((p, k) => {
+    const e = M.edges.findIndex((ed) => ed.source === p.id && ed.target === target && (ed.consensus || majority));
+    if (e < 0) return { kind: "nolink", v: 0 };
+    const v = resp ? resp[e * G + gIdx(d[k])] : null;
+    if (v === null || v === undefined) return { kind: "outside", v: null };
+    return { kind: "value", v: v / M.scale, consensus: M.edges[e].consensus };
+  });
+  // Step 5: the sum, only when every direct response is defined.
+  const anyOutside = direct.some((r) => r.kind === "outside");
+  const sum = anyOutside ? null : direct.reduce((a, r) => a + r.v, 0);
+  return { nJoint, label, alone, together, shared, direct, sum, anyOutside };
+}
+
+function wmLabelOf(id) {
+  const byId = nodeById(S.data[S.panel]);
+  return byId[id] ? byId[id].label : id;
+}
+const wmCmp = (a, b) => wmLabelOf(a).localeCompare(wmLabelOf(b), undefined, { sensitivity: "base" });
+
+/* Which variables may be offered in a given row, and in which directions. */
+function wmOfferable(M, rowIndex) {
+  const ix = {}; M.nodes.forEach((n, i) => (ix[n] = i));
+  const others = S.wmPicks.filter((p, i) => i !== rowIndex && p.id);
+  const blocked = new Set();
+  others.forEach((p) => {
+    blocked.add(p.id);
+    (M.not_together || []).forEach(([a, b]) => { if (a === p.id) blocked.add(b); if (b === p.id) blocked.add(a); });
+  });
+  return M.nodes.filter((id) => id !== S.wmTarget && !blocked.has(id) &&
+    (M.selectable.rise[ix[id]] || M.selectable.fall[ix[id]])).sort(wmCmp);
+}
+
+async function renderWhatIfMulti() {
+  const M = await loadWhatIfMulti(S.panel);
+  if (!M) {
+    $("wm-results").hidden = true; $("wm-status").hidden = false;
+    $("wm-status").innerHTML = `<h3>No file</h3><p class="validation-note">The multi-variable what-if file is not available for this panel.</p>`;
+    return;
+  }
+  const ix = {}; M.nodes.forEach((n, i) => (ix[n] = i));
+
+  // Country: all countries first, then by name.
+  const cSel = $("wm-country");
+  if (cSel.dataset.panel !== S.panel) {
+    const list = Object.entries(M.countries).sort((a, b) => a[1].name.localeCompare(b[1].name));
+    cSel.innerHTML = `<option value="all">All countries (average)</option>` + list.map(([id, c]) => `<option value="${esc(id)}">${esc(c.name)}</option>`).join("");
+    cSel.dataset.panel = S.panel;
+    if (S.wmCountry !== "all" && !(S.wmCountry in M.countries)) S.wmCountry = "all";
+  }
+  cSel.value = S.wmCountry;
+
+  // Index: the targets, by label.
+  const tSel = $("wm-target");
+  if (tSel.dataset.panel !== S.panel) {
+    const ts = [...M.targets].sort(wmCmp);
+    tSel.innerHTML = ts.map((id) => `<option value="${esc(id)}">${esc(wmLabelOf(id))}</option>`).join("");
+    tSel.dataset.panel = S.panel;
+    if (!ts.includes(S.wmTarget)) S.wmTarget = ts.includes("v2x_frassoc_thick") ? "v2x_frassoc_thick" : ts[0];
+    // picks from another panel may not exist here
+    S.wmPicks = S.wmPicks.filter((p) => p.id in ix && p.id !== S.wmTarget);
+  }
+  tSel.value = S.wmTarget;
+
+  // Picks: at least one row; default to clean elections, higher.
+  if (!S.wmPicks.length) {
+    const first = wmOfferable(M, 0);
+    const def = first.includes("v2xel_frefair") && S.wmTarget !== "v2xel_frefair" ? "v2xel_frefair" : first[0];
+    S.wmPicks = [{ id: def, dir: M.selectable.rise[ix[def]] ? 1 : -1 }];
+  }
+  S.wmPicks.forEach((p, i) => {
+    const offer = wmOfferable(M, i);
+    if (!offer.includes(p.id)) p.id = offer[0];
+    const canRise = M.selectable.rise[ix[p.id]], canFall = M.selectable.fall[ix[p.id]];
+    if (p.dir > 0 && !canRise) p.dir = -1;
+    if (p.dir < 0 && !canFall) p.dir = 1;
+  });
+  const host = $("wm-picks");
+  host.innerHTML = S.wmPicks.map((p, i) => {
+    const offer = wmOfferable(M, i);
+    const canRise = M.selectable.rise[ix[p.id]], canFall = M.selectable.fall[ix[p.id]];
+    return `<div class="controls-row wm-pick" data-row="${i}">
+      <label class="ctl-label" for="wm-var-${i}">${i === 0 ? "Variable that changes" : "and"}</label>
+      <select id="wm-var-${i}" class="ctl-select wm-var" data-row="${i}" aria-label="Variable ${i + 1}">${offer.map((id) => `<option value="${esc(id)}"${id === p.id ? " selected" : ""}>${esc(wmLabelOf(id))}</option>`).join("")}</select>
+      <select class="ctl-select wm-dir" data-row="${i}" aria-label="Direction ${i + 1}">
+        <option value="1"${p.dir > 0 ? " selected" : ""}${canRise ? "" : " disabled"}>Higher (+0.5 SD)</option>
+        <option value="-1"${p.dir < 0 ? " selected" : ""}${canFall ? "" : " disabled"}>Lower (−0.5 SD)</option>
+      </select>
+      ${i > 0 ? `<button class="btn-quiet wm-remove" data-row="${i}" aria-label="Remove variable ${i + 1}">Remove</button>` : ""}
+    </div>`;
+  }).join("");
+  host.querySelectorAll(".wm-var").forEach((sel) => sel.addEventListener("change", () => { S.wmPicks[+sel.dataset.row].id = sel.value; renderWhatIfMulti(); }));
+  host.querySelectorAll(".wm-dir").forEach((sel) => sel.addEventListener("change", () => { S.wmPicks[+sel.dataset.row].dir = +sel.value; renderWhatIfMulti(); }));
+  host.querySelectorAll(".wm-remove").forEach((b) => b.addEventListener("click", () => { S.wmPicks.splice(+b.dataset.row, 1); renderWhatIfMulti(); }));
+  const canAdd = S.wmPicks.length < WM_MAX_PICKS && wmOfferable(M, S.wmPicks.length).length > 0;
+  $("wm-add").hidden = !canAdd;
+
+  $("wm-status").hidden = true; $("wm-results").hidden = false;
+  const majority = $("wm-majority").checked;
+  const res = computeMulti(M, S.wmTarget, S.wmPicks, S.wmCountry, majority);
+  drawMultiPanels(M, res);
+}
+
+function drawMultiPanels(M, res) {
+  const picks = S.wmPicks;
+  const tgtLabel = wmLabelOf(S.wmTarget);
+  const isAll = S.wmCountry === "all";
+  const cName = isAll ? "all countries" : (M.countries[S.wmCountry] || {}).name;
+  const many = picks.length > 1;
+  const changeWords = picks.map((p) => `${wmLabelOf(p.id)} ${p.dir > 0 ? "higher" : "lower"}`);
+
+  // Plausibility label (step 1)
+  const n = res.nJoint;
+  const these = many ? "all of these changes happened in the same year" : "this change happened";
+  const plaus = res.label === "often"
+    ? `Observed often: ${these} in ${n} country-years.`
+    : res.label === "few"
+      ? `Observed a few times: ${these} in ${n} country-years.`
+      : `Rarely or never observed (${n} country-years): read this as an extrapolation.`;
+  const pl = $("wm-plaus");
+  pl.textContent = plaus;
+  pl.className = `wm-plaus wm-plaus-${res.label}`;
+
+  // Same-year panel: each alone, then together
+  const sameRows = picks.map((p, k) => ({ label: wmLabelOf(p.id), sub: p.dir > 0 ? "higher, alone" : "lower, alone", v: res.alone[k], kind: "value" }));
+  if (many) sameRows.push({ label: "All together", sub: "overlap counted once", v: res.together, kind: "value", strong: true });
+  drawMultiBars($("wm-same-chart"), sameRows, { unit: "Same-year move, in standard deviations of the index" });
+
+  // Next-year panel: each direct, then the sum
+  const nextRows = picks.map((p, k) => {
+    const r = res.direct[k];
+    return { label: wmLabelOf(p.id), sub: p.dir > 0 ? "higher" : "lower", v: r.v, kind: r.kind, consensus: r.consensus };
+  });
+  if (many) nextRows.push({ label: "Sum", sub: "of the direct responses", v: res.sum, kind: res.anyOutside ? "nosum" : "value", strong: true });
+  drawMultiBars($("wm-next-chart"), nextRows, { unit: "Change in next year's predicted value, in standard deviations of the index" });
+
+  // Captions
+  const sharedTxt = many
+    ? (Math.abs(res.shared) < WI_NOISE
+      ? " Together the variables account for about the sum of each alone; the overlap is negligible."
+      : res.shared > 0
+        ? ` Together the variables account for less than the sum of each alone (${fmt(res.shared, 3)} SD less), because they tend to move at the same time. The overlap is counted once.`
+        : ` Together the variables account for more than the sum of each alone (${fmt(-res.shared, 3)} SD more): changes like these in these directions seldom happen together, so the combination carries information beyond each one on its own.`)
+    : "";
+  $("wm-same-note").textContent =
+    `How ${tgtLabel} has moved in the same year as changes like these (${changeWords.join(", ")}), across all countries and years. ` +
+    "This describes what tends to happen together. It does not say that one causes the other. Most years nothing moves, so this reflects the years in which something did." + sharedTxt;
+  const noLink = res.direct.filter((r) => r.kind === "nolink").length;
+  const outside = res.direct.filter((r) => r.kind === "outside").length;
+  const noise = res.direct.filter((r) => r.kind === "value" && Math.abs(r.v) < WI_NOISE).length;
+  $("wm-next-note").textContent =
+    `The change in next year's predicted value of ${tgtLabel} along each chosen variable's own link to it, read from the fitted relationships shown in the matrix, ` +
+    (isAll ? "averaged across countries. " : `at ${cName}'s own position on each curve. `) +
+    (many ? "The model adds the contributions of the variables, so the sum is the response to all of them. " : "") +
+    "It does not include effects that arise only when two variables change together, and it does not show how much of this year's move the index itself keeps." +
+    (noLink ? ` ${WORDS[noLink]} ${noLink === 1 ? "variable has" : "variables have"} no direct link into ${tgtLabel} in the matrix, so ${noLink === 1 ? "its" : "their"} direct response is zero.` : "") +
+    (outside ? ` ${WORDS[outside]} ${outside === 1 ? "variable" : "variables"} cannot be moved that way for ${cName}: the shift would leave the range observed there, so that bar reads "outside the observed range"${many ? " and no sum is shown" : ""}.` : "") +
+    (noise ? ` ${WORDS[noise]} ${noise === 1 ? "response is" : "responses are"} below ${WI_NOISE} SD and drawn as no measurable response.` : "");
+
+  $("wm-legend").innerHTML =
+    `<span class="key"><span class="key-band" style="background:${SIGN.pos};opacity:.85"></span>index rises</span>` +
+    `<span class="key"><span class="key-band" style="background:${SIGN.neg};opacity:.85"></span>index falls</span>` +
+    `<span class="key"><span class="key-line" style="border-color:#8a93a5"></span>no measurable response (below ${WI_NOISE} SD)</span>` +
+    `<span class="key">the two panels have separate axes</span>`;
+}
+
+/* Horizontal bars for one panel: rows of {label, sub, v, kind, strong}.
+   kind: value, nolink (zero, labelled), outside (no bar, labelled). The axis
+   is symmetric, scaled to the largest bar with the usual floor. */
+function drawMultiBars(svg, rows, opts) {
+  svg.innerHTML = "";
+  const W = svg.clientWidth || 520;
+  const rowH = 30;
+  const m = { top: 12, right: 56, bottom: 40, left: 176 };
+  const Hh = Math.max(120, m.top + m.bottom + rowH * rows.length);
+  svg.setAttribute("style", `height:${Hh}px`);
+  const vals = rows.filter((r) => r.kind === "value").map((r) => Math.abs(r.v));
+  const ext = Math.max(WI_FLOOR, ...vals) * 1.1;
+  const LABEL_GAP = 42;
+  const x = linScale(-ext, ext, m.left + LABEL_GAP, W - m.right);
+  svg.appendChild(el("line", { x1: x(0), x2: x(0), y1: m.top, y2: Hh - m.bottom, stroke: "#2a3342" }));
+  x.ticks(5).forEach((t) => svg.appendChild(el("text", { x: x(t), y: Hh - m.bottom + 16, "text-anchor": "middle", "font-size": 10.5, fill: "#6b7486", "font-family": "IBM Plex Mono, monospace" }, fmtTick(t))));
+  svg.appendChild(el("text", { x: (m.left + W - m.right) / 2, y: Hh - 4, "text-anchor": "middle", "font-size": 11.5, fill: "#2a3342" }, fitLabel(opts.unit, W - m.left - m.right)));
+  rows.forEach((r, i) => {
+    const y = m.top + i * rowH + rowH / 2;
+    if (r.strong) svg.appendChild(el("line", { x1: 8, x2: W - m.right, y1: y - rowH / 2, y2: y - rowH / 2, stroke: "#d9dce3" }));
+    const short = fitLabel(r.label, m.left - 16, 6.4);
+    svg.appendChild(el("text", { x: m.left - 8, y: y - 2, "text-anchor": "end", "font-size": 11, "font-weight": r.strong ? 700 : 500, fill: "#2a3342", "font-family": "IBM Plex Sans, sans-serif", "data-tip": `${r.label}` }, short));
+    if (r.sub) svg.appendChild(el("text", { x: m.left - 8, y: y + 10, "text-anchor": "end", "font-size": 9.5, fill: "#6b7486", "font-family": "IBM Plex Sans, sans-serif" }, r.sub));
+    if (r.kind === "outside") {
+      svg.appendChild(el("text", { x: x(0) + 8, y: y + 3.5, "font-size": 10.5, fill: "#6b7486", "font-family": "IBM Plex Sans, sans-serif", "data-tip": "Outside the observed range\u0001A shift of half a standard deviation in this direction would take the variable beyond the values ever observed for this country, so no response is read." }, "outside the observed range"));
+      return;
+    }
+    if (r.kind === "nosum") {
+      svg.appendChild(el("text", { x: x(0) + 8, y: y + 3.5, "font-size": 10.5, fill: "#6b7486", "font-family": "IBM Plex Sans, sans-serif", "data-tip": "No sum\u0001One of the direct responses is outside the observed range for this country, so the sum is not defined." }, "not available"));
+      return;
+    }
+    if (r.kind === "nolink") {
+      svg.appendChild(el("line", { x1: x(0) - 4, x2: x(0) + 4, y1: y, y2: y, stroke: "#8a93a5", "stroke-width": 2 }));
+      svg.appendChild(el("text", { x: x(0) + 10, y: y + 3.5, "font-size": 10.5, fill: "#6b7486", "font-family": "IBM Plex Sans, sans-serif", "data-tip": "No direct link\u0001The matrix has no edge from this variable into the index, so its direct one-year response is zero. It can still move with the index in the same year (left panel)." }, "no direct link"));
+      return;
+    }
+    const tip = `${r.label}${r.sub ? ", " + r.sub : ""}\u0001${fmt(r.v, 4)} SD of the index`;
+    if (Math.abs(r.v) < WI_NOISE) {
+      svg.appendChild(el("line", { x1: x(0) - 4, x2: x(0) + 4, y1: y, y2: y, stroke: "#8a93a5", "stroke-width": 2, "data-tip": tip + "\nNo measurable response (below 0.002 SD)." }));
+      return;
+    }
+    const col = r.v >= 0 ? SIGN.pos : SIGN.neg;
+    svg.appendChild(el("rect", { x: Math.min(x(0), x(r.v)), y: y - rowH * 0.3, width: Math.max(1, Math.abs(x(r.v) - x(0))), height: rowH * 0.6, fill: col, opacity: r.consensus === false ? 0.45 : 0.85, "data-tip": tip }));
+    svg.appendChild(el("text", { x: r.v >= 0 ? x(r.v) + 5 : x(r.v) - 5, y: y + 3.5, "text-anchor": r.v >= 0 ? "start" : "end", "font-size": 10, fill: "#6b7486", "font-family": "IBM Plex Mono, monospace" }, fmt(r.v, 3)));
+  });
+  attachMatrixTooltip(svg.parentElement);
+}
+
+/* Mode switch on the What-if tab. */
+function setWhatIfMode(mode) {
+  S.wiMode = mode;
+  const single = mode === "single";
+  $("wi-single").hidden = !single; $("wi-multi").hidden = single;
+  $("wi-lede-single").hidden = !single; $("wi-lede-multi").hidden = single;
+  $("wi-mode-single").classList.toggle("on", single); $("wi-mode-single").setAttribute("aria-pressed", String(single));
+  $("wi-mode-multi").classList.toggle("on", !single); $("wi-mode-multi").setAttribute("aria-pressed", String(!single));
+}
+async function renderWhatIfView() {
+  setWhatIfMode(S.wiMode);
+  if (S.wiMode === "single") return renderWhatIf();
+  return renderWhatIfMulti();
+}
