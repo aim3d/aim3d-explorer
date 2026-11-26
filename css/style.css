@@ -161,6 +161,15 @@ select:focus-visible, input:focus-visible, a:focus-visible {
   color: var(--ink);
   margin: 36px 0 10px;
 }
+.block-subtitle {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 22px 0 6px;
+}
+.block-subtitle:empty { display: none; }
+.obs-pt { cursor: crosshair; }
 .view-lede { max-width: 720px; margin: 0 0 18px; color: var(--text); }
 
 /* ── Controls ─────────────────────────────────────────── */
@@ -256,6 +265,8 @@ select:focus-visible, input:focus-visible, a:focus-visible {
   box-shadow: 0 2px 10px rgba(22,35,59,0.25);
 }
 .tooltip .tip-id { font-family: var(--mono); font-size: 10.5px; color: #93a3c4; display: block; margin-top: 2px; }
+.tooltip .tip-curve { display: block; margin-top: 7px; background: #fff; border-radius: 3px; }
+.tooltip .tip-curve-cap { display: block; font-size: 10.5px; color: #93a3c4; margin-top: 3px; }
 .matrix th button { cursor: help; }
 
 /* ── Ego panel ────────────────────────────────────────── */
@@ -589,7 +600,7 @@ select:focus-visible, input:focus-visible, a:focus-visible {
 /* ── v3: sign badges, block lines ─────────────────────── */
 .badge-pos { background: var(--blue-soft); color: var(--blue-deep); }
 .badge-neg { background: var(--red-soft); color: var(--red); }
-.badge-weak { background: var(--line-soft); color: var(--muted); }
+.badge-weak { background: var(--amber-soft); color: var(--amber); }
 .matrix td.blk-r, .matrix th.blk-r { border-right: 1px solid #c3c8d2; }
 .matrix tr.blk-b td, .matrix tr.blk-b th { border-bottom: 1px solid #c3c8d2; }
 
@@ -616,13 +627,14 @@ select:focus-visible, input:focus-visible, a:focus-visible {
 .ties-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 10px; }
 .ties-panel { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 16px 20px; }
 .ties-panel h4 { font-family: var(--serif); font-size: 17px; font-weight: 600; color: var(--ink); margin: 0 0 10px; }
-.ties-learned { margin-top: 20px; }
+.ties-learned { margin-top: 10px; }
 .ties-list { list-style: none; margin: 0; padding: 0; }
 .ties-list li { padding: 5px 0; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; display: flex; align-items: center; gap: 10px; }
 .ties-list li:last-child { border-bottom: none; }
 .ties-link { background: none; border: none; padding: 0; font: inherit; color: var(--blue-deep); cursor: pointer; text-align: left; }
 .ties-link:hover { text-decoration: underline; }
-.trade-bar { flex: 1; height: 8px; background: var(--line-soft); border-radius: 4px; overflow: hidden; max-width: 160px; }
+.ties-trade li { display: grid; grid-template-columns: minmax(0, 1fr) 160px 52px; align-items: center; }
+.trade-bar { height: 8px; background: var(--line-soft); border-radius: 4px; overflow: hidden; width: 160px; }
 .trade-bar span { display: block; height: 100%; background: var(--blue); }
 .trade-pct { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 48px; text-align: right; }
 .ref-stat { font-size: 12.5px; color: var(--muted); }

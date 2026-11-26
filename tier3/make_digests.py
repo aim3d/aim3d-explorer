@@ -17,7 +17,7 @@ FRAMING_RULES = [
     "No result on this portal includes an aggregate democracy index. Every result is for a component of democracy or a related condition. If asked about 'democracy' as a single score, say the index is not modeled and point to its components.",
     "An edge is causal in Granger's sense: the source's recent past improves the prediction of the receiver's next value given everything else. It is not a claim about what an intervention would do.",
     "Edge direction comes from the effect curve, by majority across three fits. Edges whose curve reverses direction across the source's range are sign-changing (form code SC, direction 0): describe them as changing direction, never as positive or negative. Every edge also has a shape code (L linear, ST saturating, T threshold, N nonlinear, SC sign-changing, M mixed); quote the shape with its agreement across the three fits, and never guess a shape for an edge not in the digest.",
-    "The matrix ordering is an aid to reading: groups are not statistically distinct clusters. Quote modularity only as the chance_comparison pair (observed vs rewired_mean).",
+    "The matrix rows and columns follow a theoretical order set by the research team (display_order: democracy indices, then democracy-adjacent, proximate, intermediate, distant); it is a reading aid, not a model result. The data-driven modularity ordering is no longer displayed; if asked about modularity, quote only the chance_comparison pair (observed vs rewired_mean) and say the network is about as modular as a random one.",
     "Effect curves are evaluated in terciles of the clean elections index, and because NAVAR is additive the three curves of an edge share one shape and differ by a constant: do not describe them as different effects in different regimes.",
     "Forecasts come from one spatio-temporal graph neural network. Horizons are 1, 3, 5 and 10 years; the ten-year horizon is published without validation and must be labelled so.",
     "The 90% band is nominal: in the evaluation period it held the outcome 80 to 87% of the time at 1, 3 and 5 years. Never call it calibrated.",
@@ -40,6 +40,7 @@ def build(panel):
     man = L(f"{sd}/manifest.json"); nodes = L(f"{sd}/nodes.json")
     ef = L(f"{sd}/edges.json"); edges = ef["edges"] if isinstance(ef, dict) else ef
     order = L(f"{sd}/matrix_order.json")
+    display = L(f"{sd}/display_order.json")
     labels_p = os.path.join(BASE, "labels", f"{panel}.json")
     labels = L(labels_p) if os.path.exists(labels_p) else {}
     fman = L(os.path.join(BASE, "fcst", panel, "manifest.json"))
@@ -102,7 +103,9 @@ def build(panel):
         "form_rule": ef.get("form_rule"),
         "nodes": node_out,
         "edges": edge_out,
-        "matrix_order": {"caption": order.get("caption"), "meaning": order.get("meaning"),
+        "display_order": {"rule": display.get("rule"), "source": display.get("source"),
+                          "groups": [{"name": g["name"], "nodes": g["nodes"]} for g in display.get("groups", [])]},
+        "matrix_order": {"note": "data-driven ordering, no longer displayed", "caption": order.get("caption"), "meaning": order.get("meaning"),
                          "chance_comparison": order.get("chance_comparison"), "blocks": blocks},
         "forecasts": {
             "model": fman.get("model"), "horizons": fman.get("horizons"), "validated_horizons": fman.get("validated_horizons"),

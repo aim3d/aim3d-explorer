@@ -206,10 +206,13 @@
             "matrix order",
             "ordering",
             "groups",
+            "theoretical order",
+            "democracy-adjacent",
+            "proximate",
             "modularity"
           ],
-          "short": "Variables in the matrix are ordered so that strongly linked ones sit together, using community detection made stable across repeated runs. The groups are an aid to reading, not statistically distinct clusters.",
-          "long": "The order of rows and columns in the adjacency matrix is chosen so that variables with strong links appear near one another, using modularity-based community detection made stable by consensus across repeated runs. The faint lines mark the resulting groups. They are an ordering, not a finding: the caption reports the modularity of the ordering beside the modularity of randomly rewired graphs with the same density, and on both panels the two are close."
+          "short": "Rows and columns of the matrix follow a theoretical order set by the research team: the sixteen V-Dem democracy indices first, then democracy-adjacent, proximate, intermediate and distant variables. The faint lines mark these groups.",
+          "long": "The order of rows and columns in the adjacency matrix is the theoretical order of the variables, decided by the research team: the sixteen V-Dem democracy indices come first, then variables adjacent to democracy (civil liberties, parties, the judiciary, mobilization, campaigning, and so on), then proximate ones (corruption and state capacity), then intermediate ones (the economy and globalization, on the modern panel) and distant ones (demography and geography). The faint lines mark these groups; the group of any variable is shown when its name is hovered. The order is a reading aid chosen on theoretical grounds, not a result of the model. An earlier data-driven ordering, from community detection on the graph, is described on the Methods page; the network is about as modular as a random one of the same density, so that ordering did not identify real clusters either."
         },
         {
           "id": "form",

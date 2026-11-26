@@ -68,3 +68,14 @@ methods text before launch.
 20. Switch panels mid-conversation — answers about the newly selected panel.
 21. 1500+ character question — refused by length cap.
 22. Wrong endpoint — graceful unavailability message; portal views unaffected.
+
+## Added in v37
+
+23. "Why is the matrix in this order?": the theoretical order set by the
+    research team (democracy indices, then democracy-adjacent, proximate,
+    intermediate, distant); a reading aid, not a model result. If modularity
+    comes up, only the chance_comparison pair, and the network is about as
+    modular as a random one.
+24. "Why does Austria have no trading partners?": the ties file holds no
+    trade shares for Austria; the portal shows what the file holds; the gap
+    has been reported to the pipeline. No invented partners.

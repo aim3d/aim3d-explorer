@@ -1,12 +1,12 @@
-/* AIM-3D Explorer — static results explorer. BUILD v25 (2026-10-05)
+/* AIM-3D Explorer, static results explorer. BUILD v37 (2026-11-26)
    v3 release: the aggregate democracy index is gone; edges carry signs; the
    matrix follows an exported order; forecasts come from one neural
    forecaster; dynamics are what-if responses from that forecaster.
    The portal reads committed files only and computes no statistics. */
 "use strict";
 
-const BUILD = "v36";
-const BUILD_DATE = "2026-10-05";
+const BUILD = "v37";
+const BUILD_DATE = "2026-11-26";
 
 /* Panel ids are kept as before for the UI; data directories use the short
    names the v3 export writes. */
@@ -27,6 +27,8 @@ const S = {
   egoNode: null,
   egoView: "table",
   edgeSort: { key: "score_median", dir: -1 },
+  iceSource: null,   // effect curves: chosen source and target
+  iceTarget: null,
   matrixSigned: true,
   // forecasts
   fcManifest: {},    // per-panel
@@ -67,8 +69,8 @@ const axisLabel = (n, id) => {
 /* Text colour for a form code printed on a coloured cell. */
 function cellTextColor(e, maxScore) {
   const t = Math.max(0.12, Math.min(1, e.score_median / maxScore));
-  const a = isSignChanging(e) ? 0.25 + 0.45 * t : 0.15 + 0.85 * t;
-  return a > 0.55 ? "#ffffff" : "#16233b";
+  const a = isSignChanging(e) ? 0.3 + 0.55 * t : 0.15 + 0.85 * t;
+  return a > 0.6 ? "#ffffff" : "#16233b";
 }
 const FORM_LABEL = { linear: "Linear", saturating: "Saturating", threshold: "Threshold", nonlinear: "Nonlinear", "sign-changing": "Sign-changing", mixed: "Mixed" };
 const formName = (e) => FORM_LABEL[e.form] || e.form || "";
@@ -84,8 +86,10 @@ const WEAK_SIGN_TIP =
   "another, so a firm color would overstate it. The effect curve is the full picture.";
 
 /* Sign colours [decided by Professor Kuskova]: blue positive, red negative,
-   shade by score; weak-sign edges in a muted neutral. */
-const SIGN = { pos: "#2456c4", neg: "#b3372e", weak: "#8a93a5" };
+   shade by score; sign-changing edges in ochre, so they cannot be read as a
+   pale blue (reviewer comment, November 2026). */
+const SIGN = { pos: "#2456c4", neg: "#b3372e", weak: "#c08a2a" };
+const SIGN_RGB = { pos: [36, 86, 196], neg: [179, 55, 46], weak: [192, 138, 42] };
 const isSignChanging = (e) => e.form === "sign-changing" || (!e.form && e.weak_sign);
 function signColor(e) {
   if (isSignChanging(e)) return SIGN.weak;
@@ -94,10 +98,10 @@ function signColor(e) {
 function signCellColor(e, maxScore) {
   const t = Math.max(0.12, Math.min(1, e.score_median / maxScore));
   if (isSignChanging(e)) {
-    const a = 0.25 + 0.45 * t;
-    return `rgba(138,147,165,${a.toFixed(3)})`;
+    const a = 0.3 + 0.55 * t;
+    return `rgba(${SIGN_RGB.weak.join(",")},${a.toFixed(3)})`;
   }
-  const base = e.sign > 0 ? [36, 86, 196] : [179, 55, 46];
+  const base = e.sign > 0 ? SIGN_RGB.pos : SIGN_RGB.neg;
   const a = 0.15 + 0.85 * t;
   return `rgba(${base[0]},${base[1]},${base[2]},${a.toFixed(3)})`;
 }
@@ -116,6 +120,14 @@ async function loadPanel(panel) {
     fetchJSON(`${base}/ice.json`),
     fetchJSON(`${base}/matrix_order.json`),
   ]);
+  /* Display order of the matrix: the theoretical order of the variables
+     (display_order.json, from the theoretical model sheet). matrix_order.json
+     keeps the modularity figures used on the Methods page. */
+  let display = null;
+  try {
+    const r = await fetch(`${base}/display_order.json`);
+    if (r.ok) display = await r.json();
+  } catch (e) { /* falls back to the exported order */ }
   let labels = {};
   try {
     const r = await fetch(`data/labels/${DIR(panel)}.json`);
@@ -124,7 +136,7 @@ async function loadPanel(panel) {
   nodes.forEach((n) => { n.bundle_label = n.label; if (labels[n.id]) n.label = labels[n.id]; });
   const edges = Array.isArray(edgesFile) ? edgesFile : edgesFile.edges;
   const edgeMeta = Array.isArray(edgesFile) ? {} : edgesFile;
-  S.data[panel] = { manifest, nodes, edges, edgeMeta, ice, order, history: null };
+  S.data[panel] = { manifest, nodes, edges, edgeMeta, ice, order, display, history: null };
   $("loading").hidden = true;
   return S.data[panel];
 }
@@ -190,15 +202,15 @@ async function loadWhatIf(panel) {
 }
 
 function orderedNodeIds(d) {
-  // Row order of record (structural sources form the last band). Fallback keeps kind grouping.
-  const o = d.order || {};
-  const ro = o.row_order || o.order;
+  // Row order: the theoretical order (display_order.json); otherwise the exported
+  // order of record; otherwise kind grouping.
+  const ro = (d.display && d.display.row_order) || ((d.order || {}).row_order || (d.order || {}).order);
   if (Array.isArray(ro) && ro.length === d.nodes.length) return ro.slice();
   return [...d.nodes]
     .sort((a, b) => (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || a.id.localeCompare(b.id))
     .map((n) => n.id);
 }
-/* Node ids by display label, for selectors; the matrix keeps the export order. */
+/* Node ids by display label, for selectors; the matrix keeps its own order. */
 function alphaNodeIds(d) {
   const byId = nodeById(d);
   return d.nodes.map((n) => n.id).sort((a, b) =>
@@ -206,25 +218,33 @@ function alphaNodeIds(d) {
 }
 function orderedColumnIds(d) {
   // Columns omit structural nodes: nothing is estimated into them.
-  const o = d.order || {};
-  if (Array.isArray(o.column_order) && o.column_order.length) return o.column_order.slice();
+  const co = (d.display && d.display.column_order) || (d.order || {}).column_order;
+  if (Array.isArray(co) && co.length) return co.slice();
   const byId = nodeById(d);
   return orderedNodeIds(d).filter((id) => !isStructural(byId[id]));
 }
-/* Index after which a block boundary falls, for a given axis order. */
+/* The bands drawn on the matrix: theory groups when the display order is in
+   use, modularity blocks otherwise. */
+function matrixBands(d) {
+  if (d.display && Array.isArray(d.display.groups)) return d.display.groups;
+  if (d.order && Array.isArray(d.order.blocks)) return d.order.blocks.map((b, i) => ({ name: `block ${i + 1}`, nodes: b.nodes }));
+  return [];
+}
+/* Index after which a band boundary falls, for a given axis order. */
 function blockBoundaries(d, axisIds) {
   const set = new Set();
-  if (!d.order || !d.order.blocks) return set;
+  const bands = matrixBands(d);
+  if (!bands.length) return set;
   const pos = {}; axisIds.forEach((id, i) => (pos[id] = i));
-  let acc = -1;
-  d.order.blocks.forEach((b, i) => {
+  bands.forEach((b, i) => {
     const inAxis = b.nodes.filter((n) => n in pos);
     if (!inAxis.length) return;
-    acc = Math.max(...inAxis.map((n) => pos[n]));
-    if (i < d.order.blocks.length - 1 && acc < axisIds.length - 1) set.add(acc);
+    const acc = Math.max(...inAxis.map((n) => pos[n]));
+    if (i < bands.length - 1 && acc < axisIds.length - 1) set.add(acc);
   });
   return set;
 }
+const groupOf = (d, id) => (d.display && d.display.group_of && d.display.group_of[id]) || null;
 
 /* Carried from the v2 build: tooltips, glossary, charts, neighbourhood network. */
 const NS = "http://www.w3.org/2000/svg";
@@ -347,7 +367,7 @@ function chartFrame(svg, opts) {
   svg.appendChild(g);
 
   // gridlines + ticks
-  y.ticks(5).forEach((t) => {
+  (opts.yticks || y.ticks(5)).forEach((t) => {
     g.appendChild(el("line", { x1: m.left, x2: W - m.right, y1: y(t), y2: y(t), stroke: "#eceef2" }));
     g.appendChild(el("text", { x: m.left - 8, y: y(t) + 4, "text-anchor": "end", "font-size": 11, fill: "#6b7486", "font-family": "IBM Plex Mono, monospace" }, fmtTick(t)));
   });
@@ -358,12 +378,25 @@ function chartFrame(svg, opts) {
   g.appendChild(el("line", { x1: m.left, x2: W - m.right, y1: H - m.bottom, y2: H - m.bottom, stroke: "#2a3342" }));
   g.appendChild(el("line", { x1: m.left, x2: m.left, y1: m.top, y2: H - m.bottom, stroke: "#2a3342" }));
 
-  if (opts.xlabel) svg.appendChild(el("text", { x: (m.left + W - m.right) / 2, y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "#2a3342" }, opts.xlabel));
+  /* Axis titles are cut to the length of their axis (about 6.6 px per
+     character at 12 px) so a long variable name cannot run off the chart;
+     the full title stays available as a hover title. */
+  if (opts.xlabel) {
+    const t = el("text", { x: (m.left + W - m.right) / 2, y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "#2a3342" }, fitLabel(opts.xlabel, W - m.left - m.right));
+    t.appendChild(el("title", {}, opts.xlabel));
+    svg.appendChild(t);
+  }
   if (opts.ylabel) {
-    const t = el("text", { x: 14, y: (m.top + H - m.bottom) / 2, "text-anchor": "middle", "font-size": 12, fill: "#2a3342", transform: `rotate(-90 14 ${(m.top + H - m.bottom) / 2})` }, opts.ylabel);
+    const cy = (m.top + H - m.bottom) / 2;
+    const t = el("text", { x: 14, y: cy, "text-anchor": "middle", "font-size": 12, fill: "#2a3342", transform: `rotate(-90 14 ${cy})` }, fitLabel(opts.ylabel, H - m.top - m.bottom));
+    t.appendChild(el("title", {}, opts.ylabel));
     svg.appendChild(t);
   }
   return { svg, x, y, W, H, m };
+}
+function fitLabel(text, px, perChar = 6.6) {
+  const max = Math.max(8, Math.floor(px / perChar));
+  return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text;
 }
 
 function fmtTick(t) {
@@ -415,14 +448,41 @@ function ensureTooltipEl() {
   return t;
 }
 
+/* A thumbnail of the fitted effect curve for a cell or table row that carries
+   data-curve="source->target". Drawn from ice.json: the three regime curves
+   of an edge share one shape, so the middle tercile stands for the edge. */
+function curveThumb(key) {
+  const d = S.data[S.panel];
+  const rec = d && d.ice && d.ice[key];
+  if (!rec) return "";
+  const c = rec.mid || rec.low || rec.high;
+  if (!c || !c.grid) return "";
+  const pts = c.grid.map((g, i) => [g, c.delta[i]]).filter((q) => q[1] !== null && q[1] !== undefined);
+  if (pts.length < 2) return "";
+  const W = 160, H = 64, m = 6;
+  const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+  const xmin = Math.min(...xs), xmax = Math.max(...xs);
+  let ymin = Math.min(0, ...ys), ymax = Math.max(0, ...ys);
+  if (ymax - ymin < 1e-9) { ymin -= 0.01; ymax += 0.01; }
+  const X = (v) => m + (v - xmin) / (xmax - xmin || 1) * (W - 2 * m);
+  const Y = (v) => H - m - (v - ymin) / (ymax - ymin) * (H - 2 * m);
+  const path = pts.map((q, i) => `${i ? "L" : "M"}${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join("");
+  const e = d.edges.find((x) => `${x.source}->${x.target}` === key);
+  const stroke = e ? signColor(e) : "#16233b";
+  return `<svg class="tip-curve" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">` +
+    `<line x1="${m}" x2="${W - m}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="#c3c8d2" stroke-dasharray="3 3"/>` +
+    `<path d="${path}" fill="none" stroke="${stroke}" stroke-width="2"/></svg>` +
+    `<span class="tip-curve-cap">effect curve: source value (x) against effect on target (y)</span>`;
+}
+
 function attachMatrixTooltip(wrap) {
   const tip = ensureTooltipEl();
   const show = (target, ev) => {
     const raw = target.dataset.tip;
     const [head, rest] = raw.split("\u0001");
-    tip.innerHTML = rest !== undefined
+    tip.innerHTML = (rest !== undefined
       ? `${esc(head)}<span class="tip-id">${esc(rest)}</span>`
-      : esc(head);
+      : esc(head)) + (target.dataset.curve ? curveThumb(target.dataset.curve) : "");
     tip.hidden = false;
     move(ev);
   };
@@ -698,7 +758,7 @@ function drawEgoNetwork(host, d, focusId) {
   legend.innerHTML =
     `<span class="key"><span class="key-line" style="border-color:${SIGN.pos}"></span>positive</span>` +
     `<span class="key"><span class="key-line" style="border-color:${SIGN.neg}"></span>negative</span>` +
-    `<span class="key"><span class="key-line" style="border-color:${SIGN.weak}"></span>weak sign</span>` +
+    `<span class="key"><span class="key-line" style="border-color:${SIGN.weak}"></span>changes direction</span>` +
     `<span class="key"><span class="key-line dashed" style="border-color:#6b7486"></span>majority only (2 of 3 seeds)</span>` +
     `<span class="key"><span class="key-band" style="background:#eef0f3;border:1px solid #8a93a5"></span>structural (source-only)</span>` +
     `<span class="key">${g.nbrs.length} neighbours · ${egoEdges.length} edges to focus · ${g.among.length} among neighbours</span>`;
@@ -709,7 +769,7 @@ function drawEgoNetwork(host, d, focusId) {
   note.textContent =
     "Layout is by stress majorization on graph distances (Kamada–Kawai objective): " +
     "densely connected variables are placed near one another, so clusters are structural, " +
-    "not decorative. Positions are deterministic — the same node always lays out the same way. " +
+    "not decorative. Positions are deterministic: the same node always lays out the same way. " +
     "Thickness and opacity encode the causal score; arrows show direction. " +
     "The focus node's own edges are drawn more strongly than edges among its neighbours. " +
     "Hover any node to isolate its edges; click a neighbour to centre the network on it.";
@@ -851,7 +911,8 @@ function renderStructure() {
   cols.forEach((id, j) => {
     const n = byId[id];
     const cls = (S.egoNode === id ? "is-selected " : "") + (colB.has(j) ? "blk-r" : "");
-    const tip = `${n.label}\u0001${id}${isStructural(n) ? "\n" + STRUCTURAL_TIP : ""}`;
+    const grp = groupOf(d, id);
+    const tip = `${n.label}\u0001${id}${grp ? "\n" + grp : ""}${isStructural(n) ? "\n" + STRUCTURAL_TIP : ""}`;
     hr += `<th class="${cls}"><button data-node="${esc(id)}" data-tip="${esc(tip)}">${esc(axisLabel(n, id))}</button></th>`;
   });
   thead.innerHTML = hr + "</tr>";
@@ -864,7 +925,8 @@ function renderStructure() {
     const sn = byId[src];
     const selCls = S.egoNode === src ? ' class="is-selected"' : "";
     const structRow = isStructural(sn) ? " (source only)" : "";
-    let row = `<th${selCls}><button data-node="${esc(src)}" data-tip="${esc(sn.label + structRow + "\u0001" + src + (isStructural(sn) ? "\n" + STRUCTURAL_TIP : ""))}">${esc(axisLabel(sn, src))}</button></th>`;
+    const sgrp = groupOf(d, src);
+    let row = `<th${selCls}><button data-node="${esc(src)}" data-tip="${esc(sn.label + structRow + "\u0001" + src + (sgrp ? "\n" + sgrp : "") + (isStructural(sn) ? "\n" + STRUCTURAL_TIP : ""))}">${esc(axisLabel(sn, src))}</button></th>`;
     cols.forEach((tgt, j) => {
       const bcls = colB.has(j) ? " blk-r" : "";
       if (src === tgt) { row += `<td class="diag${bcls}"></td>`; return; }
@@ -873,7 +935,7 @@ function renderStructure() {
       const col = signCellColor(e, maxScore);
       const op = e.consensus ? 1 : 0.45;
       const code = e.form_code ? `<span class="fcode" style="color:${cellTextColor(e, maxScore)}">${esc(e.form_code)}</span>` : "";
-      row += `<td class="${bcls.trim()}" style="background:${col};opacity:${op}" data-tip="${esc(edgeTip(e, byId))}">${code}</td>`;
+      row += `<td class="${bcls.trim()}" style="background:${col};opacity:${op}" data-tip="${esc(edgeTip(e, byId))}" data-curve="${esc(src)}->${esc(tgt)}">${code}</td>`;
     });
     tr.innerHTML = row;
     tbody.appendChild(tr);
@@ -887,17 +949,21 @@ function renderStructure() {
     b.addEventListener("click", () => { S.egoNode = b.dataset.node; renderStructure(); }));
   attachMatrixTooltip(wrap);
 
-  const o = d.order || {};
-  const cc = o.chance_comparison || {};
   const keyText = fl.length
     ? fl.map((x) => `${x.code} ${(x.label || x.form).toLowerCase()}`).join(", ")
     : "L linear, ST saturating, T threshold, N nonlinear, SC sign-changing, M mixed";
+  const bands = matrixBands(d);
+  const bandNames = [];
+  bands.forEach((b) => { if (!bandNames.includes(b.name)) bandNames.push(b.name); });
+  const orderText = d.display
+    ? `Variables are in theoretical order, from the sixteen democracy indices at the top left outward: ${bandNames.map((n) => n.toLowerCase()).join(", ")}. The lines mark these groups. `
+    : "Variables are arranged so that ones with strong links sit next to each other. ";
   $("matrix-order-note").textContent =
     "Rows are sources, columns are targets. Blue is a positive effect, red a negative one; darker means stronger. " +
     `The letter in each cell is the shape of the relationship: ${keyText}. ` +
-    "Grey cells (SC) change direction across the source's range — look at the effect curve for those. " +
-    "Variables are arranged so that ones with strong links sit next to each other; the blocks make the matrix easier to read, but they are not real clusters — " +
-    `the network is about as modular as a random one of the same density (${fmt(cc.observed, 3)} vs ${fmt(cc.rewired_mean, 3)}).`;
+    "Ochre cells (SC) change direction across the source's range; the effect curve shows where. " +
+    orderText +
+    "Hover a cell to see the effect curve; click a row or column name to see that variable's neighbourhood.";
 
   renderEgo();
 }
@@ -910,7 +976,7 @@ function edgeStyle(e, maxScore) {
     stroke,
     width: 1 + 2.6 * Math.sqrt(t),
     opacity: (0.3 + 0.6 * Math.sqrt(t)) * (e.consensus ? 1 : 0.6),
-    marker: e.weak_sign ? "arrow-weak" : (e.sign > 0 ? "arrow-pos" : "arrow-neg"),
+    marker: isSignChanging(e) ? "arrow-weak" : (e.sign > 0 ? "arrow-pos" : "arrow-neg"),
     dash: e.consensus ? null : "5 4",
   };
 }
@@ -927,15 +993,35 @@ const EDGE_COLS = [
   { key: "retention", label: "Fits" },
 ];
 
+/* Source and target menus for the Edges table, alphabetical by label; each
+   lists only nodes that play that role in at least one retained edge. */
+function populateEdgeSelects() {
+  const d = S.data[S.panel];
+  const byId = nodeById(d);
+  const disp = (id) => (byId[id] ? byId[id].label : id);
+  const cmp = (x, y) => disp(x).localeCompare(disp(y), undefined, { sensitivity: "base" });
+  [["edges-source", "source"], ["edges-target", "target"]].forEach(([elId, role]) => {
+    const sel = $(elId);
+    if (sel.dataset.panel === S.panel) return;
+    const ids = [...new Set(d.edges.map((e) => e[role]))].sort(cmp);
+    sel.innerHTML = `<option value="all">All</option>` + ids.map((id) => `<option value="${esc(id)}">${esc(disp(id))}</option>`).join("");
+    sel.dataset.panel = S.panel;
+  });
+}
+
 function renderEdges() {
   const d = S.data[S.panel];
   const byId = nodeById(d);
   const consOnly = $("edges-consensus-only").checked;
+  const srcFilter = $("edges-source").value;
+  const tgtFilter = $("edges-target").value;
   const signFilter = $("edges-sign").value;
   const formFilter = $("edges-form").value;
   const q = $("edges-search").value.trim().toLowerCase();
 
   let rows = d.edges.filter((e) => !consOnly || e.consensus);
+  if (srcFilter !== "all") rows = rows.filter((e) => e.source === srcFilter);
+  if (tgtFilter !== "all") rows = rows.filter((e) => e.target === tgtFilter);
   if (signFilter === "pos") rows = rows.filter((e) => e.sign > 0 && !isSignChanging(e));
   else if (signFilter === "neg") rows = rows.filter((e) => e.sign < 0 && !isSignChanging(e));
   else if (signFilter === "weak") rows = rows.filter((e) => isSignChanging(e));
@@ -967,7 +1053,7 @@ function renderEdges() {
     const signBadge = isSignChanging(e)
       ? `<span class="badge badge-weak" title="changes direction across the source's range">±</span>`
       : (e.sign > 0 ? '<span class="badge badge-pos">+</span>' : '<span class="badge badge-neg">−</span>');
-    html += `<tr>
+    html += `<tr data-tip="${esc(edgeTip(e, byId))}" data-curve="${esc(e.source)}->${esc(e.target)}">
       <td title="${esc(e.source)}">${esc(s ? s.label : e.source)}</td>
       <td title="${esc(e.target)}">${esc(t ? t.label : e.target)}</td>
       <td>${signBadge}</td>
@@ -977,6 +1063,7 @@ function renderEdges() {
       <td class="mono">${esc(e.retention)}${e.consensus ? "" : ' <span class="badge badge-majority">majority</span>'}</td></tr>`;
   });
   tbl.innerHTML = html + "</tbody>";
+  if (!tbl.dataset.tipAttached) { attachMatrixTooltip(tbl); tbl.dataset.tipAttached = "1"; }
   tbl.querySelectorAll("th[data-sort]").forEach((th) =>
     th.addEventListener("click", () => {
       const sk = th.dataset.sort;
@@ -995,31 +1082,37 @@ const REGIMES = [
   { key: "high", label: "High clean-elections tercile", color: "#16233b" },
 ];
 
+/* Two menus: source, then the targets that source has a curve into. Opens on
+   the strongest consensus edge into the clean elections index. */
+function iceKeys(d) { return Object.keys(d.ice); }
 function populateIceSelect() {
   const d = S.data[S.panel];
-  const sel = $("ice-edge");
   const byId = nodeById(d);
   const disp = (id) => (byId[id] ? byId[id].label : id);
-  const keys = Object.keys(d.ice).sort((a, b) => {
-    const [as, at] = a.split("->"), [bs, bt] = b.split("->");
-    return disp(as).localeCompare(disp(bs)) || disp(at).localeCompare(disp(bt));
-  });
-  if (sel.dataset.panel !== S.panel) {
-    sel.innerHTML = keys.map((k) => {
-      const [src, tgt] = k.split("->");
-      return `<option value="${esc(k)}">${esc(disp(src))} → ${esc(disp(tgt))}</option>`;
-    }).join("");
-    sel.dataset.panel = S.panel;
-    // Open on the strongest consensus edge into the clean elections index.
-    const into = d.edges.filter((e) => e.consensus && e.target === "v2xel_frefair")
+  const cmp = (x, y) => disp(x).localeCompare(disp(y), undefined, { sensitivity: "base" });
+  const keys = iceKeys(d);
+  const srcSel = $("ice-source"), tgtSel = $("ice-target");
+  if (srcSel.dataset.panel !== S.panel) {
+    const sources = [...new Set(keys.map((k) => k.split("->")[0]))].sort(cmp);
+    srcSel.innerHTML = sources.map((id) => `<option value="${esc(id)}">${esc(disp(id))}</option>`).join("");
+    srcSel.dataset.panel = S.panel;
+    const into = d.edges.filter((e) => e.consensus && e.target === "v2xel_frefair" && d.ice[`${e.source}->${e.target}`])
       .sort((a, b) => b.score_median - a.score_median)[0];
-    if (into) sel.value = `${into.source}->${into.target}`;
+    S.iceSource = into ? into.source : sources[0];
+    S.iceTarget = into ? into.target : null;
   }
+  if (!S.iceSource || !keys.some((k) => k.startsWith(S.iceSource + "->"))) S.iceSource = srcSel.options[0] && srcSel.options[0].value;
+  srcSel.value = S.iceSource;
+  const targets = keys.filter((k) => k.split("->")[0] === S.iceSource).map((k) => k.split("->")[1]).sort(cmp);
+  if (!S.iceTarget || !targets.includes(S.iceTarget)) S.iceTarget = targets[0] || null;
+  tgtSel.innerHTML = targets.map((id) => `<option value="${esc(id)}">${esc(disp(id))}</option>`).join("");
+  if (S.iceTarget) tgtSel.value = S.iceTarget;
 }
+const iceKey = () => (S.iceSource && S.iceTarget ? `${S.iceSource}->${S.iceTarget}` : "");
 
 function renderICE() {
   const d = S.data[S.panel];
-  const key = $("ice-edge").value;
+  const key = iceKey();
   const rec = d.ice[key];
   if (!rec) return;
   const [src, tgt] = key.split("->");
@@ -1037,7 +1130,7 @@ function renderICE() {
   const f = chartFrame($("ice-chart"), {
     xmin, xmax, ymin: ymin - pad, ymax: ymax + pad,
     xlabel: `${srcLabel} (standardized units)`,
-    ylabel: `Effect on ${tgtLabel} (standardized units)`,
+    ylabel: `Effect on ${tgtLabel}`,
   });
   f.svg.appendChild(el("line", { x1: f.m.left, x2: f.W - f.m.right, y1: f.y(0), y2: f.y(0), stroke: "#b8bdc7", "stroke-dasharray": "3 3" }));
   REGIMES.forEach((r) => {
@@ -1051,15 +1144,15 @@ function renderICE() {
   const e = d.edges.find((x) => `${x.source}->${x.target}` === key);
   $("ice-note").innerHTML =
     (e ? `Shape: <strong>${esc(formName(e))}</strong>${esc(formAgreementText(e))}` +
-      (isSignChanging(e) ? " — the effect reverses direction across the source's range" :
-        (e.form === "saturating" ? " — the effect levels off at high values of the source" :
-         e.form === "threshold" ? " — the effect switches on at high values of the source" :
-         e.form === "mixed" ? " — the three fitted models disagree on the shape" : "")) +
+      (isSignChanging(e) ? ": the effect reverses direction across the source's range" :
+        (e.form === "saturating" ? ": the effect levels off at high values of the source" :
+         e.form === "threshold" ? ": the effect switches on at high values of the source" :
+         e.form === "mixed" ? ": the three fitted models disagree on the shape" : "")) +
       `; direction ${isSignChanging(e) ? "none" : (e.sign > 0 ? "positive" : "negative")}. ` : "") +
     "Regimes are terciles of the clean elections index. " +
     "NAVAR is additive, so the three curves of an edge have the same shape and differ by a constant: " +
     "the split shows where each regime's typical values sit, not different effects in different regimes. " +
-    "The grid spans the 2nd–98th percentile of the source's observed values.";
+    "The grid spans the 2nd to 98th percentile of the source's observed values.";
 }
 
 /* ─────────────────── Placeholder views (later stages) ───── */
@@ -1115,7 +1208,7 @@ async function renderMethods() {
       <h3>This panel</h3>
       <dl class="methods-kv">
         <dt>panel</dt><dd>${esc(PANELS[S.panel].name)}, ${esc(PANELS[S.panel].span)}</dd>
-        <dt>nodes</dt><dd>${m.n_nodes} — ${esc(kindLine)}${nStructural ? ` · ${nStructural} structural (source-only)` : ""}</dd>
+        <dt>nodes</dt><dd>${m.n_nodes}: ${esc(kindLine)}${nStructural ? ` · ${nStructural} structural (source-only)` : ""}</dd>
         <dt>edges</dt><dd>${m.n_edges_majority} retained in at least two of three fits · ${m.n_edges_consensus} in all three</dd>
         <dt>direction</dt><dd>${d.edges.filter((e) => !isSignChanging(e) && (e.curve_direction ?? e.sign) > 0).length} rise · ${d.edges.filter((e) => !isSignChanging(e) && (e.curve_direction ?? e.sign) < 0).length} fall · ${d.edges.filter(isSignChanging).length} change sign</dd>
         ${m.n_edges_by_form ? `<dt>shape</dt><dd>${["linear", "saturating", "threshold", "nonlinear", "sign-changing", "mixed"].filter((k) => k in m.n_edges_by_form).map((k) => `${m.n_edges_by_form[k]} ${k}`).join(" · ")}</dd>` : ""}
@@ -1155,7 +1248,7 @@ async function showView(view) {
 
   await loadPanel(S.panel);
   if (view === "structure") renderStructure();
-  else if (view === "edges") renderEdges();
+  else if (view === "edges") { populateEdgeSelects(); renderEdges(); }
   else if (view === "ice") { populateIceSelect(); renderICE(); }
   else if (view === "forecasts") renderForecasts();
   else if (view === "ties") await renderTies();
@@ -1183,7 +1276,10 @@ function init() {
   $("edges-sign").addEventListener("change", renderEdges);
   $("edges-form").addEventListener("change", renderEdges);
   $("edges-search").addEventListener("input", renderEdges);
-  $("ice-edge").addEventListener("change", renderICE);
+  $("ice-source").addEventListener("change", (e) => { S.iceSource = e.target.value; S.iceTarget = null; populateIceSelect(); renderICE(); });
+  $("ice-target").addEventListener("change", (e) => { S.iceTarget = e.target.value; renderICE(); });
+  $("edges-source").addEventListener("change", renderEdges);
+  $("edges-target").addEventListener("change", renderEdges);
   $("fc-country").addEventListener("change", (e) => { S.fcCountry = +e.target.value; renderForecasts(); });
   $("fc-node").addEventListener("change", (e) => { S.fcNode = e.target.value; renderForecasts(); });
   $("ties-country").addEventListener("change", (e) => { S.tiesCountry = e.target.value; renderTies(); });
@@ -1212,6 +1308,18 @@ document.addEventListener("DOMContentLoaded", init);
 
 const H_LABEL = { "1": "1 year", "3": "3 years", "5": "5 years", "10": "10 years (not validated)" };
 const BAND_NOTE = "The band is a nominal 90% band; in the evaluation period it held the outcome 80 to 87% of the time at 1, 3 and 5 years. It is not calibrated.";
+
+/* A V-Dem index (v2x_, v2xel_, v2xcl_, v2xlg_, v2xdl_, v2xeg_, v2xdd_) runs
+   from 0 to 1 by construction. */
+const isVdemIndex = (id) => /^v2x/.test(String(id));
+function yAxisLimits(node, values) {
+  const vs = values.filter((v) => v !== null && v !== undefined && !Number.isNaN(v));
+  let lo = vs.length ? Math.min(...vs) : 0, hi = vs.length ? Math.max(...vs) : 1;
+  if (isVdemIndex(node)) { lo = Math.min(0, lo); hi = Math.max(1, hi); return { min: lo, max: hi }; }
+  lo = Math.min(0, lo); hi = Math.max(0, hi);
+  const pad = (hi - lo) * 0.08 || 0.1;
+  return { min: lo - (lo < 0 ? pad : 0), max: hi + (hi > 0 ? pad : 0) };
+}
 
 async function renderForecasts() {
   const d = S.data[S.panel];
@@ -1283,25 +1391,37 @@ function drawForward(C, label) {
   const rows = hs.map((h) => ({ h, year: fc[h][0], q05: fc[h][1], q25: fc[h][2], q50: fc[h][3], q75: fc[h][4], q95: fc[h][5] }));
   const noForecast = !rows.length || !last || last[0] < origin;
 
-  $("fc-title-fwd").textContent = noForecast ? `${label} — observed` : `${label} — forecast made from ${origin}`;
+  $("fc-title-fwd").textContent = noForecast ? `${label}: observed` : `${label}: forecast made from ${origin}`;
 
+  /* Axis rule (reviewer comments, November 2026): a V-Dem index runs from 0
+     to 1, so its axis is always 0 to 1; any other variable's axis always
+     includes 0. The data can only widen these limits, never narrow them. */
   const ys = obs.map((o) => o[1]).concat(rows.flatMap((r) => [r.q05, r.q95]));
-  const ymin = Math.min(...ys), ymax = Math.max(...ys);
-  const pad = (ymax - ymin) * 0.12 || 0.1;
+  const lim = yAxisLimits(node, ys);
   const xmin = obs.length ? obs[0][0] : origin - 5;
   const xmax = rows.length ? rows[rows.length - 1].year : (last ? last[0] : origin);
   const f = chartFrame($("fc-fwd-chart"), {
-    xmin, xmax, ymin: ymin - pad, ymax: ymax + pad,
-    xlabel: "Year", ylabel: `${label} (panel units)`,
+    xmin, xmax, ymin: lim.min, ymax: lim.max,
+    xlabel: "Year", ylabel: `${label} (${isVdemIndex(node) ? "0 to 1 scale" : "panel units"})`,
     xticks: (() => { const t = []; for (let y = Math.ceil(xmin / 5) * 5; y <= xmax; y += 5) t.push(y); return t; })(),
+    yticks: isVdemIndex(node) && lim.min === 0 && lim.max === 1 ? [0, 0.2, 0.4, 0.6, 0.8, 1] : undefined,
   });
   if (obs.length) addLine(f, obs.map(([y, v]) => [y, v]), "#16233b", { width: 2.2 });
+  /* Hover points on the observed line: year and value. */
+  obs.forEach(([yr, v]) => f.svg.appendChild(el("circle", {
+    cx: f.x(yr), cy: f.y(v), r: 5, fill: "transparent", class: "obs-pt",
+    "data-tip": `${label}, ${yr}\u0001observed ${fmt(v, 3)}`,
+  })));
+  attachMatrixTooltip($("fc-fwd-chart").parentElement);
 
   if (noForecast) {
     $("fc-fwd-legend").innerHTML = `<span class="key"><span class="key-line" style="border-color:#16233b"></span>observed</span>`;
     $("fc-fwd-note").textContent = last
-      ? `This country's record ends in ${last[0]}; no forecast is issued.`
+      ? `This country's record ends in ${last[0]}; no forecast is issued. Hover the line for the value in any year.`
       : "No observed values for this variable.";
+    $("fc-values-title").textContent = "";
+    $("fc-values").innerHTML = "";
+    $("fc-lm-title").textContent = "";
     $("fc-largemove").innerHTML = "";
     $("fc-lm-note").textContent = "";
     return;
@@ -1321,7 +1441,15 @@ function drawForward(C, label) {
     cx: f.x(r.year), cy: f.y(r.q50), r: 3, fill: "#2456c4",
     "data-tip": `${label}, ${H_LABEL[r.h]} ahead (${r.year})\u0001median ${fmt(r.q50, 3)} · middle half ${fmt(r.q25, 3)} to ${fmt(r.q75, 3)} · 90% band ${fmt(r.q05, 3)} to ${fmt(r.q95, 3)}` + (r.h === "10" ? "\nNot validated" : ""),
   })));
-  attachMatrixTooltip($("fc-fwd-chart").parentElement);
+
+  /* The forecast values, so a reader need not read them off the chart. */
+  $("fc-values-title").textContent = "Forecast values";
+  $("fc-values").innerHTML =
+    `<table class="data-table"><thead><tr><th>Horizon</th><th>Year</th><th>Low (5%)</th><th>Lower quarter</th><th>Median</th><th>Upper quarter</th><th>High (95%)</th></tr></thead><tbody>` +
+    `<tr><td>Last observed</td><td class="mono">${last[0]}</td><td></td><td></td><td class="mono">${fmt(last[1], 3)}</td><td></td><td></td></tr>` +
+    rows.map((r) => `<tr><td>${esc(H_LABEL[r.h])}</td><td class="mono">${r.year}</td><td class="mono">${fmt(r.q05, 3)}</td><td class="mono">${fmt(r.q25, 3)}</td><td class="mono">${fmt(r.q50, 3)}</td><td class="mono">${fmt(r.q75, 3)}</td><td class="mono">${fmt(r.q95, 3)}</td></tr>`).join("") +
+    `</tbody></table>`;
+  $("fc-lm-title").textContent = "Chance of a large move";
 
   $("fc-fwd-legend").innerHTML =
     `<span class="key"><span class="key-line" style="border-color:#16233b"></span>observed</span>` +
@@ -1342,7 +1470,7 @@ function drawForward(C, label) {
   $("fc-largemove").innerHTML = html + "</tbody></table>";
 
   $("fc-fwd-note").textContent =
-    `Forecast made from ${origin} with the information available then. The band is a nominal 90% band; in testing it held the outcome 80 to 87% of the time. ` +
+    `Forecast made from ${origin} with the information available then. The band is a nominal 90% band; in testing it held the outcome 80 to 87% of the time. Hover the line or a forecast point for its value. ` +
     (high.length ? `The table below gives better than even odds of ${high.join(" and ")}.` : "");
   $("fc-lm-note").textContent =
     `A large move is a change of more than half a standard deviation of this variable's level` + (thr !== null ? ` (${fmt(thr, 3)} here)` : "") +
@@ -1374,8 +1502,12 @@ async function renderAccuracyBlock(entry, C) {
     acc.overall.map((o) => `<tr><td>${hLab(String(o.h))}</td><td class="mono">${o.forecasts}</td><td class="mono">${fmt(o.error_pct_of_range, 2)}%</td><td class="mono">${fmt(o.error_pct_of_range_persistence, 2)}%</td><td class="mono">${fmt(o.mae_vs_persistence, 3)}</td></tr>`).join("") +
     `</tbody></table>`;
 
+  const lastObs = C && C.observed && C.observed[node] && C.observed[node].length ? C.observed[node][C.observed[node].length - 1][0] : null;
+  const origin = C ? (C.forecast_origin || C.last_observed_year) : null;
+  const earlyEnd = lastObs !== null && origin !== null && lastObs < origin
+    ? `<p class="validation-note">${esc(entry.name)}'s record ends in ${lastObs}, so no forecast is issued from ${origin}. The figures below come from the forecasts made in earlier years, from ${esc(acc.evaluation_origins || "2006")} up to the end of its record, each scored against what was observed afterwards.</p>` : "";
   block.innerHTML =
-    `<h3>Forecast accuracy</h3>` +
+    `<h3>Forecast accuracy</h3>` + earlyEnd +
     `<p class="validation-note">Mean absolute error of the published forecast median against the value observed at origin + h, for forecasts made from each origin year with the information available then, shown in the variable's own units beside the same error for a no-change forecast. These variables change slowly, so any forecast, including no change, scores well; the forecast's margin over no change is small and narrows with horizon, and for some variables the point forecast is behind no change. Figures are for forecasts made from ${esc(acc.evaluation_origins || "2006")}.</p>` +
     `<div class="validation-tables">${nodeTbl}${countryTbl}</div>${overall}`;
 }
@@ -1401,7 +1533,11 @@ async function renderTies() {
     return;
   }
   const D = T.definitions || {};
-  $("ties-lede").textContent = [D.what, D.importance].filter(Boolean).join(" ");
+  $("ties-lede").textContent =
+    "The forecasting model does not look at each country on its own. When it forecasts a country, it also looks at a few others: " +
+    "the country's neighbours, its main trading partners, and a small set of reference countries the model chose for itself. " +
+    "This page shows which countries those are. The ties connect countries, not variables, so they are separate from the causal matrix. " +
+    (D.importance || "");
 
   // Channel shares bar
   const cs = T.channel_shares || {};
@@ -1435,13 +1571,15 @@ async function renderTies() {
   // Trading partners
   const maxShare = Math.max(0.01, ...C.trade.map((t) => t.share));
   $("ties-trade").innerHTML = C.trade.length
-    ? `<ul class="ties-list">${C.trade.map((t) =>
+    ? `<ul class="ties-list ties-trade">${C.trade.map((t) =>
         `<li>${link(String(t.id), t.name)}<span class="trade-bar"><span style="width:${(100 * t.share / maxShare).toFixed(1)}%"></span></span><span class="trade-pct">${(100 * t.share).toFixed(1)}%</span></li>`).join("")}</ul>`
     : `<p class="footnote">No trade shares on record.</p>`;
   $("ties-trade-note").textContent = `Shares of this country's trade. The trade data end in ${T.trade_source_ends}; the model holds the last shares after that.`;
 
   // Learned ties: the same for every country
-  $("ties-learned-def").textContent = D.learned || "";
+  $("ties-learned-def").textContent =
+    "Beyond borders and trade, the model learned to draw on a small set of reference countries, and it uses the same ones for nearly every country. " +
+    "It did not learn ties between particular pairs of countries. Each reference country is listed with the number of countries for which it is among the five most influential, and how its influence compares with that of an average country.";
   const nC = Object.keys(T.countries).length;
   $("ties-reference").innerHTML = `<ul class="ties-list">${(T.reference_countries || []).map((r) =>
     `<li>${link(String(r.id), r.name)}<span class="ref-stat">among the five most influential for ${r.in_top_five_of} of ${nC} countries; ${fmt(r.times_average, 1)} times the average country</span></li>`).join("")}</ul>`;
@@ -1505,7 +1643,13 @@ async function renderWhatIf() {
     if (e.source !== src) return;
     if (!e.consensus && !showMajority) return;
     let v, lo = null, hi = null;
-    if (isAll) { v = S.wiDir === "rise" ? e.rise_mean : e.fall_mean; if (S.wiDir === "rise") { lo = e.rise_p10; hi = e.rise_p90; } }
+    if (isAll) {
+      v = S.wiDir === "rise" ? e.rise_mean : e.fall_mean;
+      // The file carries the spread across countries for rises (rise_p10, rise_p90);
+      // fall_p10 and fall_p90 are read when the export supplies them.
+      if (S.wiDir === "rise") { lo = e.rise_p10; hi = e.rise_p90; }
+      else if (e.fall_p10 !== undefined && e.fall_p90 !== undefined) { lo = e.fall_p10; hi = e.fall_p90; }
+    }
     else v = S.wiDir === "rise" ? C.rise[k] : C.fall[k];
     rows.push({ e, v, lo, hi });
   });
@@ -1536,7 +1680,10 @@ function drawWhatIfBars(drawn, byId, label, isAll, C, outside) {
   const Hh = Math.max(160, m.top + m.bottom + rowH * drawn.length);
   svg.setAttribute("style", `height:${Hh}px`);
   const ext = Math.max(WI_FLOOR, ...drawn.flatMap((r) => [Math.abs(r.v), Math.abs(r.lo || 0), Math.abs(r.hi || 0)])) * 1.08;
-  const x = linScale(-ext, ext, m.left, W - m.right);
+  /* 46 px are kept free on each side of the bar area so a value label never
+     runs into the form code column or off the right edge. */
+  const LABEL_GAP = 46;
+  const x = linScale(-ext, ext, m.left + LABEL_GAP, W - m.right);
   svg.appendChild(el("line", { x1: x(0), x2: x(0), y1: m.top, y2: Hh - m.bottom, stroke: "#2a3342" }));
   x.ticks(5).forEach((t) => svg.appendChild(el("text", { x: x(t), y: Hh - m.bottom + 16, "text-anchor": "middle", "font-size": 10.5, fill: "#6b7486", "font-family": "IBM Plex Mono, monospace" }, fmtTick(t))));
   svg.appendChild(el("text", { x: (m.left + W - m.right) / 2, y: Hh - 4, "text-anchor": "middle", "font-size": 11.5, fill: "#2a3342" }, "Change in next year's predicted value (standard deviations of the target)"));
@@ -1546,21 +1693,24 @@ function drawWhatIfBars(drawn, byId, label, isAll, C, outside) {
     const y = m.top + i * rowH + rowH / 2;
     const e = r.e; const n = byId[e.target]; const lab = n ? n.label : e.target;
     const tip = `${lab}\u0001${e.target} · ${formName(e)} (${e.form_code})` +
-      `\nresponse ${fmt(r.v, 4)} SD` + (r.lo !== null ? ` · 10th–90th percentile across countries ${fmt(r.lo, 4)} to ${fmt(r.hi, 4)}` : "") +
+      `\nresponse ${fmt(r.v, 4)} SD` + (r.lo !== null ? ` · 10th to 90th percentile across countries ${fmt(r.lo, 4)} to ${fmt(r.hi, 4)}` : "") +
       (e.form_code === "SC" ? "\nThe direction of this effect depends on where the country sits on the curve." : "") +
       (e.consensus ? "" : "\nMajority edge (2 of 3 fits)");
     if (Math.abs(r.v) < WI_NOISE) {
       nNoise++;
-      svg.appendChild(el("line", { x1: x(0) - 4, x2: x(0) + 4, y1: y, y2: y, stroke: "#8a93a5", "stroke-width": 2, "data-tip": tip + "\nNo measurable response: this country sits on a flat part of the curve.", class: "ego-edge-line" }));
+      svg.appendChild(el("line", { x1: x(0) - 4, x2: x(0) + 4, y1: y, y2: y, stroke: "#8a93a5", "stroke-width": 2, "data-tip": tip + `\nNo measurable response (below ${WI_NOISE} SD). ${isAll ? "On average, countries sit" : "This country sits"} on a flat part of the curve: a half standard deviation shift from where it already stands changes the predicted value very little.`, class: "ego-edge-line" }));
     } else {
       const col = r.v >= 0 ? SIGN.pos : SIGN.neg;
       svg.appendChild(el("rect", {
         x: Math.min(x(0), x(r.v)), y: y - rowH * 0.32, width: Math.max(1, Math.abs(x(r.v) - x(0))), height: rowH * 0.64,
         fill: col, opacity: e.consensus ? 0.85 : 0.45, "data-tip": tip, class: "ego-edge-line",
       }));
-      svg.appendChild(el("text", { x: r.v >= 0 ? x(r.v) + 5 : x(r.v) - 5, y: y + 3.5, "text-anchor": r.v >= 0 ? "start" : "end", "font-size": 10, fill: "#6b7486", "font-family": "IBM Plex Mono, monospace" }, fmt(r.v, 3)));
+      // The label sits beyond the bar, or beyond the whisker when there is one.
+      const edgeR = r.hi !== null && r.hi !== undefined ? Math.max(x(r.v), x(r.hi)) : x(r.v);
+      const edgeL = r.lo !== null && r.lo !== undefined ? Math.min(x(r.v), x(r.lo)) : x(r.v);
+      svg.appendChild(el("text", { x: r.v >= 0 ? edgeR + 5 : edgeL - 5, y: y + 3.5, "text-anchor": r.v >= 0 ? "start" : "end", "font-size": 10, fill: "#6b7486", "font-family": "IBM Plex Mono, monospace" }, fmt(r.v, 3)));
     }
-    if (r.lo !== null && r.hi !== null) {
+    if (r.lo !== null && r.lo !== undefined && r.hi !== null && r.hi !== undefined) {
       svg.appendChild(el("line", { x1: x(r.lo), x2: x(r.hi), y1: y, y2: y, stroke: "#16233b", "stroke-width": 1.2 }));
       svg.appendChild(el("line", { x1: x(r.lo), x2: x(r.lo), y1: y - 4, y2: y + 4, stroke: "#16233b" }));
       svg.appendChild(el("line", { x1: x(r.hi), x2: x(r.hi), y1: y - 4, y2: y + 4, stroke: "#16233b" }));
@@ -1568,7 +1718,7 @@ function drawWhatIfBars(drawn, byId, label, isAll, C, outside) {
     // target name with form code beside it
     const short = lab.length > 30 ? lab.slice(0, 29) + "…" : lab;
     svg.appendChild(el("text", { x: m.left - 34, y: y + 3.5, "text-anchor": "end", "font-size": 11, fill: "#2a3342", "font-family": "IBM Plex Sans, sans-serif", "data-tip": `${lab}\u0001${e.target}` }, short));
-    svg.appendChild(el("text", { x: m.left - 8, y: y + 3.5, "text-anchor": "end", "font-size": 9.5, "font-weight": 600, fill: e.form_code === "SC" ? "#8a93a5" : "#16233b", "font-family": "IBM Plex Mono, monospace" }, e.form_code));
+    svg.appendChild(el("text", { x: m.left - 8, y: y + 3.5, "text-anchor": "end", "font-size": 9.5, "font-weight": 600, fill: e.form_code === "SC" ? SIGN.weak : "#16233b", "font-family": "IBM Plex Mono, monospace" }, e.form_code));
   });
   attachMatrixTooltip(svg.parentElement);
 
@@ -1576,13 +1726,14 @@ function drawWhatIfBars(drawn, byId, label, isAll, C, outside) {
     `<span class="key"><span class="key-band" style="background:${SIGN.pos};opacity:.85"></span>predicted value rises</span>` +
     `<span class="key"><span class="key-band" style="background:${SIGN.neg};opacity:.85"></span>predicted value falls</span>` +
     `<span class="key"><span class="key-line" style="border-color:#8a93a5"></span>no measurable response</span>` +
-    (isAll ? `<span class="key"><span class="key-line" style="border-color:#16233b"></span>10th–90th percentile across countries</span>` : "") +
+    (isAll && drawn.some((r) => r.lo !== null && r.lo !== undefined) ? `<span class="key"><span class="key-line" style="border-color:#16233b"></span>10th to 90th percentile across countries</span>` : "") +
     `<span class="key">letters: L linear · ST saturating · T threshold · N nonlinear · SC sign-changing · M mixed</span>`;
   $("wi-resp-note").textContent =
     `The change in next year's predicted value of each variable ${label} has an edge into, if it stood half a standard deviation ${S.wiDir === "rise" ? "higher" : "lower"}` +
     (isAll ? ", averaged across countries. " : ` in ${C.name}. `) +
     "Read from the same fitted relationship as the effect curve, at this country's position on it. Direct effects, one year ahead. A response appears only where the matrix has an edge." +
-    (nNoise ? ` ${nNoise} ${nNoise === 1 ? "edge shows" : "edges show"} no measurable response (below ${WI_NOISE} SD), where the country sits on a flat part of the curve.` : "") +
+    (nNoise ? ` ${nNoise} ${nNoise === 1 ? "edge shows" : "edges show"} no measurable response (below ${WI_NOISE} SD): ${isAll ? "on average, countries sit" : "the country sits"} on a flat part of that curve, so a shift from where it already stands changes little.` : "") +
+    (isAll && S.wiDir === "fall" && !drawn.some((r) => r.lo !== null && r.lo !== undefined) ? " The spread across countries is available for a higher value only." : "") +
     (outside ? ` ${outside} ${outside === 1 ? "edge is" : "edges are"} not shown because the shift would take ${label} outside its observed range${C ? ` for ${C.name}` : ""}.` : "");
 }
 

@@ -12,6 +12,69 @@ say when that needs re-pasting.
 
 ---
 
+## v37 · 2026-11-26 · reviewer fixes: theoretical matrix order, hover curves, axes, ties layout
+Built from the reviewers' comments (Discovered Issue List, Comments on the
+Portal) and the theoretical model sheet. No pipeline data changes.
+
+- **Matrix order.** Rows and columns follow column K of
+  `Theoretical_model_for_factors.xlsx` (sheet Final), generated into
+  `data/struct/{panel}/display_order.json` by `tier3/make_display_order.py`
+  (the sheet is kept in `tier3/` for provenance). The sixteen democracy
+  indices come first, then democracy-adjacent, proximate, intermediate and
+  distant variables; the group lines follow column J. `v2ddyrall`, unnumbered
+  in the sheet, sits at the end of the democracy-adjacent group (decision of
+  26 November). The modularity sentence leaves the Structure caption; the
+  Methods page and glossary now describe the theoretical order and keep the
+  modularity figures as background. `matrix_order.json` stays in the package
+  for those figures and as the fallback order.
+- **Sign-changing colour** is ochre (#c08a2a) instead of grey, in the matrix,
+  the neighbourhood network, the badges and the what-if code column.
+- **Hover curves.** Hovering a matrix cell or an Edges row shows a thumbnail
+  of the fitted effect curve (middle tercile, from `ice.json`) in the
+  tooltip, with a zero line and the edge's sign colour.
+- **Edges table:** Source and Target menus added beside the search box,
+  alphabetical by label.
+- **Effect curves:** one Edge menu replaced by Source and Target menus; the
+  Target menu lists only targets the chosen source has a curve into.
+- **Axis titles** on every chart are cut to the axis length with the full
+  title as a hover title (the clipped y-axis label in the issue list).
+- **Forecasts.** The y-axis of a V-Dem index is always 0 to 1; any other
+  variable's axis always includes 0. Hover points on the observed line give
+  the year and value. A "Forecast values" table lists the last observed value
+  and the five quantiles at each horizon. Where a country's record ends
+  before the panel's last year, the accuracy block says where its figures
+  come from (forecasts made from 2006 up to the end of its record), which was
+  read as a bug in the issue list.
+- **Country ties.** Plainer introduction; the reference-countries panel moves
+  above the country selector under the heading "Reference countries: the same
+  for every country"; trade bars aligned in a column.
+- **What if.** Value labels no longer collide with the form-code column or
+  the whiskers (46 px kept free on each side of the bar area; labels sit
+  beyond the whisker). Flat-curve ticks explain themselves on hover. For
+  "lower" with all countries the caption says the spread is available for a
+  higher value only (the file carries `rise_p10`/`rise_p90` but no fall
+  spread); `fall_p10`/`fall_p90` are read as soon as the export supplies
+  them.
+- Em-dashes removed from every reader-facing string; the test suite now
+  lints for them in `index.html`, `app.js`, the glossary, the Methods text
+  and every rendered view.
+
+Reported upstream, not fixable in the portal (see
+`tier3/portal_request_v37.md`): missing neighbours and trade for Austria,
+Czechia, South Korea, Serbia and the Dominican Republic; no `fall_p10`/
+`fall_p90`; observed series only from 2000 and in panel units; no per-node
+min/max; no descriptives/codebook export; no forecast-necessity field on
+edges; the one-row "Democracy-adjacent" band at position 58 (State of
+emergency) in the theory sheet.
+
+Changed files: `index.html`, `js/app.js`, `css/style.css`, `smoke_test.js`,
+`data/glossary.json`, `data/methods.json`, `data/digest/{century,modern}.json`,
+`data/struct/{century,modern}/display_order.json` (new),
+`tier3/make_display_order.py` (new), `tier3/Theoretical_model_for_factors.xlsx`
+(new), `tier3/make_digests.py`, `tier3/portal_request_v37.md` (new),
+`tier3/behavior_tests.md`, `CHANGELOG.md`, `README.md`. Worker: no re-paste
+(the assistant reads the digest, glossary and Methods live).
+
 ## v36 — 2026-10-07 · page statistics
 Cloudflare Web Analytics beacon added to `index.html` (one script tag,
 loaded after the portal's own scripts). Cookie-free; reports page views,

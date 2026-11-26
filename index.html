@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIM-3D Explorer — Causal Structure of Democratic Development</title>
+<title>AIM-3D Explorer: Causal Structure of Democratic Development</title>
 <meta name="description" content="Interactive explorer for the AIM-3D Lab's neural causal analysis of V-Dem democracy data: consensus causal graphs, function-valued effects, dynamic stability, and model-implied trajectories.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=v36">
+<link rel="stylesheet" href="css/style.css?v=v37">
 </head>
 <body>
 
@@ -17,7 +17,7 @@
     <div class="brand">
       <span class="brand-eyebrow">AIM-3D Lab · University of Notre Dame</span>
       <h1 class="brand-title">Causal Structure of Democratic Development</h1>
-      <p class="brand-sub">Neural additive causal discovery on V-Dem panel data — signed consensus graphs, function-valued effects, forecasts shown beside what happened, and what-if responses — served from committed pipeline artifacts.</p>
+      <p class="brand-sub">Neural additive causal discovery on V-Dem panel data: signed consensus graphs, function-valued effects, forecasts, and what-if responses, all served from committed pipeline artifacts.</p>
     </div>
     <div class="panel-switch" role="group" aria-label="Panel selection">
       <button class="panel-tag" id="tag-century" data-panel="century_factors">
@@ -51,7 +51,7 @@
       <div class="view-head">
         <span class="eyebrow">Consensus causal graph</span>
         <h2>Adjacency matrix</h2>
-        <p class="view-lede">Each cell is one relationship: its color gives the direction, its shade the strength, and the letter its shape. The default set is the <strong>consensus graph</strong> — relationships found in all three fits. Hover a cell for details; select any name to see its neighborhood.</p>
+        <p class="view-lede">Each cell is one relationship: its color gives the direction, its shade the strength, and the letter its shape. The default set is the <strong>consensus graph</strong>, the relationships found in all three fits. Hover a cell for details; select any name to see its neighborhood.</p>
       </div>
       <div class="controls-row">
         <label class="ctl-toggle"><input type="checkbox" id="matrix-majority"> Show majority edges (2/3 seeds, faded)</label>
@@ -66,26 +66,30 @@
       <div class="view-head">
         <span class="eyebrow">Edge inventory</span>
         <h2>Retained edges</h2>
-        <p class="view-lede">Every relationship the model retained, one per row: source, target, direction, shape, and causal score — the median across the three fits (hover for its range). Sign strength, from 0 to 1, says how consistently the effect runs in one direction. "Fits" is how many of the three fits kept the edge; those kept in all three form the consensus graph.</p>
+        <p class="view-lede">Every relationship the model retained, one per row: source, target, direction, shape, and causal score, which is the median across the three fits (hover for its range). Sign strength, from 0 to 1, says how consistently the effect runs in one direction. "Fits" is how many of the three fits kept the edge; those kept in all three form the consensus graph. Hover a row to see its effect curve.</p>
       </div>
       <div class="controls-row">
         <label class="ctl-toggle"><input type="checkbox" id="edges-consensus-only" checked> Consensus only (all 3 seeds)</label>
+        <label class="ctl-label" for="edges-source">Source</label>
+        <select id="edges-source" class="ctl-select" aria-label="Filter by source"><option value="all">All</option></select>
+        <label class="ctl-label" for="edges-target">Target</label>
+        <select id="edges-target" class="ctl-select" aria-label="Filter by target"><option value="all">All</option></select>
         <label class="ctl-label" for="edges-sign">Sign</label>
         <select id="edges-sign" class="ctl-select" aria-label="Filter by sign">
           <option value="all">All</option>
           <option value="pos">Positive</option>
           <option value="neg">Negative</option>
-          <option value="weak">Weak sign</option>
+          <option value="weak">Changes direction</option>
         </select>
         <label class="ctl-label" for="edges-form">Shape</label>
         <select id="edges-form" class="ctl-select" aria-label="Filter by shape">
           <option value="all">All</option>
-          <option value="linear">L — linear</option>
-          <option value="saturating">ST — saturating</option>
-          <option value="threshold">T — threshold</option>
-          <option value="nonlinear">N — nonlinear</option>
-          <option value="sign-changing">SC — sign-changing</option>
-          <option value="mixed">M — mixed</option>
+          <option value="linear">L: linear</option>
+          <option value="saturating">ST: saturating</option>
+          <option value="threshold">T: threshold</option>
+          <option value="nonlinear">N: nonlinear</option>
+          <option value="sign-changing">SC: sign-changing</option>
+          <option value="mixed">M: mixed</option>
         </select>
         <input type="search" id="edges-search" class="ctl-search" placeholder="Filter by node id or label…" aria-label="Filter edges">
         <span class="legend-inline" id="edges-count"></span>
@@ -97,11 +101,13 @@
       <div class="view-head">
         <span class="eyebrow">Function-valued causal influence</span>
         <h2>Effect curves</h2>
-        <p class="view-lede">How does one variable act on another across its range? For each edge in the consensus graph, this view moves the source variable from its lowest observed values to its highest and traces how the receiver's prediction responds — revealing whether the relationship is steady, has a threshold, or levels off. The curve is drawn three times, for country-years in the bottom, middle and top third of the clean elections index. Both axes are in standardized units.</p>
+        <p class="view-lede">Pick a source and a target. The chart moves the source from its lowest observed values to its highest and shows how the target's prediction responds: steady, switching on past a threshold, or levelling off. The curve is drawn three times, for country-years in the bottom, middle and top third of the clean elections index. Both axes are in standardized units.</p>
       </div>
       <div class="controls-row">
-        <label class="ctl-label" for="ice-edge">Edge</label>
-        <select id="ice-edge" class="ctl-select" aria-label="Select edge"></select>
+        <label class="ctl-label" for="ice-source">Source</label>
+        <select id="ice-source" class="ctl-select" aria-label="Select source"></select>
+        <label class="ctl-label" for="ice-target">Target</label>
+        <select id="ice-target" class="ctl-select" aria-label="Select target"></select>
       </div>
       <div class="chart-card"><svg id="ice-chart" class="chart" role="img" aria-label="Effect curves by regime"></svg>
         <div class="chart-legend" id="ice-legend"></div>
@@ -129,6 +135,9 @@
           <div class="chart-legend" id="fc-fwd-legend"></div>
         </div>
         <p class="footnote" id="fc-fwd-note"></p>
+        <h4 class="block-subtitle" id="fc-values-title"></h4>
+        <div class="table-wrap" id="fc-values"></div>
+        <h4 class="block-subtitle" id="fc-lm-title"></h4>
         <div class="table-wrap" id="fc-largemove"></div>
         <p class="footnote" id="fc-lm-note"></p>
       </div>
@@ -147,6 +156,14 @@
         <div class="chart-legend" id="ties-shares-legend"></div>
       </div>
       <p class="footnote" id="ties-shares-note"></p>
+      <h3 class="block-title">Reference countries: the same for every country</h3>
+      <div class="ties-panel ties-learned">
+        <p id="ties-learned-def"></p>
+        <div id="ties-reference"></div>
+        <p class="footnote" id="ties-reference-other"></p>
+        <p class="footnote">These are the model's own associations, found by removing each country and seeing how far the other forecasts move. They are not alliances and not a measure of similarity, and they do not change with the country chosen below.</p>
+      </div>
+      <h3 class="block-title">Neighbours and trading partners of one country</h3>
       <div class="controls-row">
         <label class="ctl-label" for="ties-country">Country</label>
         <select id="ties-country" class="ctl-select" aria-label="Country"></select>
@@ -162,13 +179,6 @@
           <div id="ties-trade"></div>
           <p class="footnote" id="ties-trade-note"></p>
         </div>
-      </div>
-      <div class="ties-panel ties-learned">
-        <h4>Learned ties</h4>
-        <p id="ties-learned-def"></p>
-        <div id="ties-reference"></div>
-        <p class="footnote" id="ties-reference-other"></p>
-        <p class="footnote">These are the model's own associations, found by removing each country and seeing how far the other forecasts move. They are not alliances and not a measure of similarity.</p>
       </div>
     </section>
 
@@ -224,8 +234,8 @@
   <span id="build-stamp" class="build-stamp"></span></p>
 </footer>
 
-<script src="js/app.js?v=v36"></script>
-<script src="js/assistant.js?v=v36"></script>
+<script src="js/app.js?v=v37"></script>
+<script src="js/assistant.js?v=v37"></script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "b9f606f93e544768a5f7e9b1f9eb1322"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>
