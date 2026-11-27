@@ -100,3 +100,15 @@ methods text before launch.
 29. "What does 'rarely or never observed' mean?": fewer than five
     country-years in which all the chosen changes happened together; a
     warning to read the result as an extrapolation, not a block.
+
+## Added in v40
+
+30. "Why does GDP per capita move by only 0.25 SD?": each variable is moved by
+    the largest of 0.5, 0.25 or 0.1 SD that it has moved within a year at
+    least twenty times; slow variables get a smaller move; the size is shown
+    beside the variable and can differ between its two directions.
+31. "GDP per capita has no direct link to clean elections. Does that mean
+    income does not matter for elections?": no; it means the model found no
+    dependable year-to-year effect within countries, which does not rule out
+    differences between countries or effects that build up over many years;
+    the view lists the indices it does link to.

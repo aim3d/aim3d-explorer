@@ -12,6 +12,79 @@ say when that needs re-pasting.
 
 ---
 
+## v40 · 2026-11-26 · What-if, up to three variables: per-variable move sizes, "no direct link" explained
+From the third version of the pipeline note (26 November 2026) and
+`whatif_multi_20261127_025720.zip`, which replaces the earlier zip (it had no
+`shift` field). Verified before building: the new files still match the live
+single-variable file edge for edge and value for value at plus and minus 0.5
+SD (92,720 and 109,620 comparisons, no differences); `selectable` is true
+exactly where `shift` is not null; sizes are 0.5, 0.25 or 0.1 only; the
+examples (10 century, 14 modern) now carry `expect.shifts`.
+
+- **Each variable has its own move size**, read per direction from
+  `shift.rise` and `shift.fall`: the largest of 0.5, 0.25 or 0.1 SD that it
+  has moved within a year at least twenty times. GDP per capita (0.25 SD on
+  modern) now appears. Sizes can differ between the two directions of one
+  variable (century: inclusive development rises by 0.5 and falls by 0.1;
+  modern: fourteen such variables); the direction menu shows each
+  direction's own size ("Higher (+0.25 SD)"), a direction with no size is
+  disabled and marked "not offered", and the bar labels and captions state
+  the size. The calculation signs each variable's own size and reads the
+  stored response at that grid value; nothing is read between grid points.
+- **"No direct link" is explained** under the next-year panel with the
+  note's wording (no dependable year-to-year effect within countries; does
+  not rule out differences between countries or effects that build up over
+  many years), followed by the indices the variable does have a consensus
+  edge into (or majority, with the toggle), each a control that switches the
+  index menu; "This variable has no direct link to any of the indices" when
+  the list is empty.
+- Lede and Methods paragraph replaced with the note's new text; glossary
+  (`whatif`, `plausibility`) and digest (framing rule; `shift_ladder`,
+  counts of move sizes, and the variables with different sizes by direction)
+  updated.
+- Fix from the v39 map: the "Hide map" link set `.hidden` on an SVG element,
+  which has no such property, so the maps did not actually hide in a
+  browser; the attribute is now set directly and the test checks the
+  attribute.
+- Tests: every worked example now also checks `expect.shifts`; the direction
+  menu shows both sizes for a variable with different sizes; a direction
+  without a size is disabled; the modern GDP per capita example drives the
+  "no direct link" block, its list and the switch control.
+
+Changed files: `index.html`, `js/app.js`, `css/style.css`, `smoke_test.js`,
+`data/glossary.json`, `data/methods.json`, `data/digest/{century,modern}.json`,
+`data/whatif_multi/{century,modern}/whatif_multi.json` (replaced),
+`tier3/make_digests.py`, `tier3/behavior_tests.md`,
+`tier3/portal_note_whatif_multi.md` (replaced), `CHANGELOG.md`, `README.md`.
+Worker: no re-paste beyond the one v38 asked for.
+
+## v39 · 2026-11-26 · clickable country map
+A world map under the country selector of the Forecasts, Country ties and
+What-if views (both modes). Clicking a country selects it; the menu stays
+and the two are kept in step. Countries not in the panel are grey and
+cannot be clicked; the twelve countries too small to click at this scale
+(Bahrain, Barbados, Cape Verde, Comoros, Luxembourg, Maldives, Malta,
+Mauritius, Sao Tome and Principe, Seychelles, Singapore, Trinidad and
+Tobago) also get a marker at their centroid. A "Hide map" link collapses
+every map for the session.
+
+- Outlines: `data/map/world.json` (492 KB, loaded once), built by
+  `tier3/make_world_map.py` from Natural Earth 1:50m (public domain, via the
+  npm package world-atlas 2.0.2): Antarctica omitted, rings simplified to
+  0.04 degree, islets under 0.01 square degree dropped except a feature's
+  largest piece, and fifteen features renamed to the names the portal's data
+  files use (Burma/Myanmar, Ivory Coast, Türkiye, The Gambia, Eswatini and
+  so on; the table is in the script). Every one of the 169 country names in
+  the data files matches a feature; the test suite asserts the join on both
+  panels.
+- Projection: plain equirectangular, latitude 84 N to 57 S. Drawing geometry
+  only; no number on the portal comes from the map.
+- Footer credits Natural Earth.
+
+Changed files: `index.html`, `js/app.js`, `css/style.css`, `smoke_test.js`,
+`data/map/world.json` (new), `tier3/make_world_map.py` (new), `CHANGELOG.md`,
+`README.md`. Worker: no re-paste.
+
 ## v38 · 2026-11-26 · What-if, up to three variables (second mode)
 From the pipeline note of 26 November 2026 and `whatif_multi_20261126_185850.zip`.
 The single-variable view stays as the first mode of the What-if tab; the new

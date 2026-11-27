@@ -1,11 +1,11 @@
-/* AIM-3D Explorer, static results explorer. BUILD v38 (2026-11-26)
+/* AIM-3D Explorer, static results explorer. BUILD v40 (2026-11-26)
    v3 release: the aggregate democracy index is gone; edges carry signs; the
    matrix follows an exported order; forecasts come from one neural
    forecaster; dynamics are what-if responses from that forecaster.
    The portal reads committed files only and computes no statistics. */
 "use strict";
 
-const BUILD = "v38";
+const BUILD = "v40";
 const BUILD_DATE = "2026-11-26";
 
 /* Panel ids are kept as before for the UI; data directories use the short
@@ -49,6 +49,7 @@ const S = {
   wmCountry: "all",
   wmTarget: null,
   wmPicks: [],       // [{id, dir}] with dir +1 or -1
+  mapShown: true,    // the clickable country map, shared by every view that has one
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1301,7 +1302,7 @@ function init() {
     const M = S.whatifMulti[S.panel]; if (!M || S.wmPicks.length >= WM_MAX_PICKS) return;
     const offer = wmOfferable(M, S.wmPicks.length); if (!offer.length) return;
     const ix = {}; M.nodes.forEach((n, i) => (ix[n] = i));
-    S.wmPicks.push({ id: offer[0], dir: M.selectable.rise[ix[offer[0]]] ? 1 : -1 });
+    S.wmPicks.push({ id: offer[0], dir: wmShift(M, ix[offer[0]], 1) !== null ? 1 : -1 });
     renderWhatIfMulti();
   });
   $("fc-btn-accuracy").addEventListener("click", () => {
@@ -1354,6 +1355,10 @@ async function renderForecasts() {
   }
   cSel.value = String(S.fcCountry);
   const entry = countries.find((c) => c.country_id === S.fcCountry) || countries[0];
+  renderCountryMap($("fc-map"), {
+    names: new Map(countries.map((c) => [c.name, c.country_id])), selected: S.fcCountry, sig: `fc:${S.panel}:${countries.length}`,
+    onSelect: (id) => { S.fcCountry = id; renderForecasts(); },
+  });
 
   // Node selector: every node; the not-forecast ones are labelled
   const nf = new Set((man.not_forecast && man.not_forecast.nodes) || []);
@@ -1577,6 +1582,10 @@ async function renderTies() {
   }
   cSel.value = S.tiesCountry;
   const C = T.countries[S.tiesCountry];
+  renderCountryMap($("ties-map"), {
+    names: new Map(list.map(([id, c]) => [c.name, id])), selected: S.tiesCountry, sig: `ties:${S.panel}:${list.length}`,
+    onSelect: (id) => { S.tiesCountry = id; renderTies(); },
+  });
   const link = (id, name) => (id in T.countries
     ? `<button class="ties-link" data-country="${esc(id)}">${esc(name)}</button>`
     : esc(name));
@@ -1637,6 +1646,10 @@ async function renderWhatIf() {
     if (S.wiCountry !== "all" && !(S.wiCountry in W.countries)) S.wiCountry = "all";
   }
   cSel.value = S.wiCountry;
+  renderCountryMap($("wi-map"), {
+    names: new Map(Object.entries(W.countries).map(([id, c]) => [c.name, id])), selected: S.wiCountry === "all" ? null : S.wiCountry, sig: `wi:${S.panel}:${Object.keys(W.countries).length}`,
+    onSelect: (id) => { S.wiCountry = id; renderWhatIf(); },
+  });
 
   // Source selector: by display label
   const sSel = $("wi-source");
@@ -1767,6 +1780,7 @@ function drawWhatIfBars(drawn, byId, label, isAll, C, outside) {
 
 const WM_MAX_PICKS = 3;
 const WORDS = ["No", "One", "Two", "Three"];
+const fmtShift = (v) => String(+v.toFixed(2));
 
 async function loadWhatIfMulti(panel) {
   if (panel in S.whatifMulti) return S.whatifMulti[panel];
@@ -1802,16 +1816,25 @@ function solveSmall(R, b) {
   return w;
 }
 
+/* Size of a node's move in a direction, in SD of the variable: the file's
+   shift.rise / shift.fall (0.5, 0.25 or 0.1), null where not offered. */
+function wmShift(M, i, dir) {
+  const v = dir > 0 ? M.shift.rise[i] : M.shift.fall[i];
+  return v === null || v === undefined ? null : v;
+}
+
 /* The calculation of the note, steps 1 to 5. picks: [{id, dir}] with dir
    +1 or -1; country: "all" or a country id; majority: include majority
-   edges. Returns numbers in standard deviations of the index. */
+   edges. Each variable moves by its own size (shift.rise or shift.fall),
+   signed by the direction. Returns numbers in standard deviations of the
+   index. */
 function computeMulti(M, target, picks, country, majority) {
   const ix = {}; M.nodes.forEach((n, i) => (ix[n] = i));
   const y = ix[target];
   const C = M.comove.corr, sd = M.comove.sd;
   const corr = (i, j) => { const v = C[i][j]; return v === null || v === undefined ? 0 : v; };
   const S_ = picks.map((p) => ix[p.id]);
-  const d = picks.map((p) => M.shift_sd * p.dir);
+  const d = picks.map((p) => { const sz = wmShift(M, ix[p.id], p.dir); return sz === null ? 0 : p.dir * sz; });
 
   // Step 1: country-years in which all chosen changes happened together.
   let joint = null;
@@ -1848,7 +1871,9 @@ function computeMulti(M, target, picks, country, majority) {
   // Step 5: the sum, only when every direct response is defined.
   const anyOutside = direct.some((r) => r.kind === "outside");
   const sum = anyOutside ? null : direct.reduce((a, r) => a + r.v, 0);
-  return { nJoint, label, alone, together, shared, direct, sum, anyOutside };
+  // Where a chosen variable has no edge into the index: the indices it does link to.
+  const linksTo = picks.map((p) => M.edges.filter((ed) => ed.source === p.id && (ed.consensus || majority) && M.targets.includes(ed.target)).map((ed) => ed.target));
+  return { nJoint, label, alone, together, shared, direct, sum, anyOutside, shifts: d, linksTo };
 }
 
 function wmLabelOf(id) {
@@ -1867,7 +1892,7 @@ function wmOfferable(M, rowIndex) {
     (M.not_together || []).forEach(([a, b]) => { if (a === p.id) blocked.add(b); if (b === p.id) blocked.add(a); });
   });
   return M.nodes.filter((id) => id !== S.wmTarget && !blocked.has(id) &&
-    (M.selectable.rise[ix[id]] || M.selectable.fall[ix[id]])).sort(wmCmp);
+    (wmShift(M, ix[id], 1) !== null || wmShift(M, ix[id], -1) !== null)).sort(wmCmp);
 }
 
 async function renderWhatIfMulti() {
@@ -1888,6 +1913,10 @@ async function renderWhatIfMulti() {
     if (S.wmCountry !== "all" && !(S.wmCountry in M.countries)) S.wmCountry = "all";
   }
   cSel.value = S.wmCountry;
+  renderCountryMap($("wm-map"), {
+    names: new Map(Object.entries(M.countries).map(([id, c]) => [c.name, id])), selected: S.wmCountry === "all" ? null : S.wmCountry, sig: `wm:${S.panel}:${Object.keys(M.countries).length}`,
+    onSelect: (id) => { S.wmCountry = id; renderWhatIfMulti(); },
+  });
 
   // Index: the targets, by label.
   const tSel = $("wm-target");
@@ -1905,25 +1934,26 @@ async function renderWhatIfMulti() {
   if (!S.wmPicks.length) {
     const first = wmOfferable(M, 0);
     const def = first.includes("v2xel_frefair") && S.wmTarget !== "v2xel_frefair" ? "v2xel_frefair" : first[0];
-    S.wmPicks = [{ id: def, dir: M.selectable.rise[ix[def]] ? 1 : -1 }];
+    S.wmPicks = [{ id: def, dir: wmShift(M, ix[def], 1) !== null ? 1 : -1 }];
   }
   S.wmPicks.forEach((p, i) => {
     const offer = wmOfferable(M, i);
     if (!offer.includes(p.id)) p.id = offer[0];
-    const canRise = M.selectable.rise[ix[p.id]], canFall = M.selectable.fall[ix[p.id]];
+    const canRise = wmShift(M, ix[p.id], 1) !== null, canFall = wmShift(M, ix[p.id], -1) !== null;
     if (p.dir > 0 && !canRise) p.dir = -1;
     if (p.dir < 0 && !canFall) p.dir = 1;
   });
   const host = $("wm-picks");
   host.innerHTML = S.wmPicks.map((p, i) => {
     const offer = wmOfferable(M, i);
-    const canRise = M.selectable.rise[ix[p.id]], canFall = M.selectable.fall[ix[p.id]];
+    const up = wmShift(M, ix[p.id], 1), down = wmShift(M, ix[p.id], -1);
+    // The size is shown beside the direction; it can differ between the two directions of one variable.
     return `<div class="controls-row wm-pick" data-row="${i}">
       <label class="ctl-label" for="wm-var-${i}">${i === 0 ? "Variable that changes" : "and"}</label>
       <select id="wm-var-${i}" class="ctl-select wm-var" data-row="${i}" aria-label="Variable ${i + 1}">${offer.map((id) => `<option value="${esc(id)}"${id === p.id ? " selected" : ""}>${esc(wmLabelOf(id))}</option>`).join("")}</select>
       <select class="ctl-select wm-dir" data-row="${i}" aria-label="Direction ${i + 1}">
-        <option value="1"${p.dir > 0 ? " selected" : ""}${canRise ? "" : " disabled"}>Higher (+0.5 SD)</option>
-        <option value="-1"${p.dir < 0 ? " selected" : ""}${canFall ? "" : " disabled"}>Lower (−0.5 SD)</option>
+        <option value="1"${p.dir > 0 ? " selected" : ""}${up !== null ? "" : " disabled"}>${up !== null ? `Higher (+${fmtShift(up)} SD)` : "Higher (not offered)"}</option>
+        <option value="-1"${p.dir < 0 ? " selected" : ""}${down !== null ? "" : " disabled"}>${down !== null ? `Lower (−${fmtShift(down)} SD)` : "Lower (not offered)"}</option>
       </select>
       ${i > 0 ? `<button class="btn-quiet wm-remove" data-row="${i}" aria-label="Remove variable ${i + 1}">Remove</button>` : ""}
     </div>`;
@@ -1946,7 +1976,8 @@ function drawMultiPanels(M, res) {
   const isAll = S.wmCountry === "all";
   const cName = isAll ? "all countries" : (M.countries[S.wmCountry] || {}).name;
   const many = picks.length > 1;
-  const changeWords = picks.map((p) => `${wmLabelOf(p.id)} ${p.dir > 0 ? "higher" : "lower"}`);
+  const sizeOf = (k) => fmtShift(Math.abs(res.shifts[k]));
+  const changeWords = picks.map((p, k) => `${wmLabelOf(p.id)} ${p.dir > 0 ? "higher" : "lower"} by ${sizeOf(k)} SD`);
 
   // Plausibility label (step 1)
   const n = res.nJoint;
@@ -1961,14 +1992,14 @@ function drawMultiPanels(M, res) {
   pl.className = `wm-plaus wm-plaus-${res.label}`;
 
   // Same-year panel: each alone, then together
-  const sameRows = picks.map((p, k) => ({ label: wmLabelOf(p.id), sub: p.dir > 0 ? "higher, alone" : "lower, alone", v: res.alone[k], kind: "value" }));
+  const sameRows = picks.map((p, k) => ({ label: wmLabelOf(p.id), sub: `${p.dir > 0 ? "higher" : "lower"} by ${sizeOf(k)} SD, alone`, v: res.alone[k], kind: "value" }));
   if (many) sameRows.push({ label: "All together", sub: "overlap counted once", v: res.together, kind: "value", strong: true });
   drawMultiBars($("wm-same-chart"), sameRows, { unit: "Same-year move, in standard deviations of the index" });
 
   // Next-year panel: each direct, then the sum
   const nextRows = picks.map((p, k) => {
     const r = res.direct[k];
-    return { label: wmLabelOf(p.id), sub: p.dir > 0 ? "higher" : "lower", v: r.v, kind: r.kind, consensus: r.consensus };
+    return { label: wmLabelOf(p.id), sub: `${p.dir > 0 ? "higher" : "lower"} by ${sizeOf(k)} SD`, v: r.v, kind: r.kind, consensus: r.consensus };
   });
   if (many) nextRows.push({ label: "Sum", sub: "of the direct responses", v: res.sum, kind: res.anyOutside ? "nosum" : "value", strong: true });
   drawMultiBars($("wm-next-chart"), nextRows, { unit: "Change in next year's predicted value, in standard deviations of the index" });
@@ -1992,9 +2023,24 @@ function drawMultiPanels(M, res) {
     (isAll ? "averaged across countries. " : `at ${cName}'s own position on each curve. `) +
     (many ? "The model adds the contributions of the variables, so the sum is the response to all of them. " : "") +
     "It does not include effects that arise only when two variables change together, and it does not show how much of this year's move the index itself keeps." +
-    (noLink ? ` ${WORDS[noLink]} ${noLink === 1 ? "variable has" : "variables have"} no direct link into ${tgtLabel} in the matrix, so ${noLink === 1 ? "its" : "their"} direct response is zero.` : "") +
+    (noLink ? ` ${WORDS[noLink]} ${noLink === 1 ? "variable has" : "variables have"} no direct link into ${tgtLabel}; see below the chart.` : "") +
     (outside ? ` ${WORDS[outside]} ${outside === 1 ? "variable" : "variables"} cannot be moved that way for ${cName}: the shift would leave the range observed there, so that bar reads "outside the observed range"${many ? " and no sum is shown" : ""}.` : "") +
     (noise ? ` ${WORDS[noise]} ${noise === 1 ? "response is" : "responses are"} below ${WI_NOISE} SD and drawn as no measurable response.` : "");
+
+  // No direct link: the explanation, and where the variable does act.
+  const nl = $("wm-nolink");
+  nl.innerHTML = picks.map((p, k) => {
+    if (res.direct[k].kind !== "nolink") return "";
+    const list = res.linksTo[k].slice().sort(wmCmp);
+    return `<div class="wm-nolink-item">
+      <p><strong>${esc(wmLabelOf(p.id))}: no direct link.</strong> The model found no dependable year-to-year effect of this variable on ${esc(tgtLabel)} within countries. This does not rule out differences between countries, or effects that build up over many years.</p>
+      <p>${list.length
+        ? `This variable has a direct link to: ${list.map((t) => `<button class="btn-link wm-goto" data-target="${esc(t)}">${esc(wmLabelOf(t))}</button>`).join(", ")}.`
+        : "This variable has no direct link to any of the indices."}</p>
+    </div>`;
+  }).join("");
+  nl.hidden = !nl.innerHTML.trim();
+  nl.querySelectorAll(".wm-goto").forEach((b) => b.addEventListener("click", () => { S.wmTarget = b.dataset.target; renderWhatIfMulti(); }));
 
   $("wm-legend").innerHTML =
     `<span class="key"><span class="key-band" style="background:${SIGN.pos};opacity:.85"></span>index rises</span>` +
@@ -2036,7 +2082,7 @@ function drawMultiBars(svg, rows, opts) {
     }
     if (r.kind === "nolink") {
       svg.appendChild(el("line", { x1: x(0) - 4, x2: x(0) + 4, y1: y, y2: y, stroke: "#8a93a5", "stroke-width": 2 }));
-      svg.appendChild(el("text", { x: x(0) + 10, y: y + 3.5, "font-size": 10.5, fill: "#6b7486", "font-family": "IBM Plex Sans, sans-serif", "data-tip": "No direct link\u0001The matrix has no edge from this variable into the index, so its direct one-year response is zero. It can still move with the index in the same year (left panel)." }, "no direct link"));
+      svg.appendChild(el("text", { x: x(0) + 10, y: y + 3.5, "font-size": 10.5, fill: "#6b7486", "font-family": "IBM Plex Sans, sans-serif", "data-tip": "No direct link\u0001The model found no dependable year-to-year effect of this variable on this index within countries, so its direct one-year response is zero. It can still move with the index in the same year (left panel). See below the chart for the indices it does link to." }, "no direct link"));
       return;
     }
     const tip = `${r.label}${r.sub ? ", " + r.sub : ""}\u0001${fmt(r.v, 4)} SD of the index`;
@@ -2064,4 +2110,85 @@ async function renderWhatIfView() {
   setWhatIfMode(S.wiMode);
   if (S.wiMode === "single") return renderWhatIf();
   return renderWhatIfMulti();
+}
+
+/* ───────────────────────── Clickable country map ─────────────────────────
+   One component, mounted under the country selector of the Forecasts,
+   Country ties and What-if views (both modes). Outlines come from
+   data/map/world.json (Natural Earth 1:50m, built by tier3/make_world_map.py),
+   loaded once. Countries in the panel are clickable; the rest are drawn in
+   grey. Countries too small to click get a marker at their centroid. The
+   drop-down stays and the two are kept in step. */
+
+const MAP = { geo: null, loading: null, paths: {} };
+const MAP_W = 1000, MAP_LAT_TOP = 84, MAP_LAT_BOTTOM = -57;
+const MAP_H = Math.round(MAP_W * (MAP_LAT_TOP - MAP_LAT_BOTTOM) / 360);
+const MAP_SMALL = 0.5;   // square degrees; below this a country also gets a marker
+const mapX = (lon) => (lon + 180) / 360 * MAP_W;
+const mapY = (lat) => (MAP_LAT_TOP - Math.max(MAP_LAT_BOTTOM, Math.min(MAP_LAT_TOP, lat))) / (MAP_LAT_TOP - MAP_LAT_BOTTOM) * MAP_H;
+
+function setHiddenAttr(node, hide) { if (hide) node.setAttribute("hidden", ""); else node.removeAttribute("hidden"); }
+
+async function loadWorldMap() {
+  if (MAP.geo) return MAP.geo;
+  if (!MAP.loading) {
+    MAP.loading = (async () => {
+      try {
+        const r = await fetch("data/map/world.json");
+        MAP.geo = r.ok ? await r.json() : false;
+      } catch (e) { MAP.geo = false; }
+      if (MAP.geo) MAP.geo.features.forEach((f) => {
+        MAP.paths[f.n] = f.p.map((poly) => poly.map((ring) =>
+          ring.map((pt, i) => `${i ? "L" : "M"}${mapX(pt[0]).toFixed(1)},${mapY(pt[1]).toFixed(1)}`).join("") + "Z").join("")).join("");
+      });
+      return MAP.geo;
+    })();
+  }
+  return MAP.loading;
+}
+
+/* names: Map of country name -> value handed to onSelect; selected: that
+   value or null; sig: a string that changes when the set of names changes. */
+async function renderCountryMap(host, { names, selected, onSelect, sig }) {
+  if (!host) return;
+  const geo = await loadWorldMap();
+  if (!geo) { host.hidden = true; return; }
+  host.hidden = false;
+  if (host.dataset.sig !== sig) {
+    host.dataset.sig = sig;
+    const svg = el("svg", { viewBox: `0 0 ${MAP_W} ${MAP_H}`, class: "cm-svg", role: "img", "aria-label": "World map: click a country to select it" });
+    svg.appendChild(el("rect", { x: 0, y: 0, width: MAP_W, height: MAP_H, class: "cm-sea" }));
+    const gOff = el("g"), gOn = el("g"), gDots = el("g");
+    geo.features.forEach((f) => {
+      const on = names.has(f.n);
+      const path = el("path", { d: MAP.paths[f.n], class: on ? "cm-on" : "cm-off", "data-tip": on ? f.n : `${f.n}\u0001not in this panel` });
+      if (on) { path.dataset.country = f.n; gOn.appendChild(path); } else gOff.appendChild(path);
+      if (on && f.a < MAP_SMALL) {
+        gDots.appendChild(el("circle", { cx: mapX(f.c[0]).toFixed(1), cy: mapY(f.c[1]).toFixed(1), r: 4.5, class: "cm-dot", "data-country": f.n, "data-tip": f.n }));
+      }
+    });
+    svg.appendChild(gOff); svg.appendChild(gOn); svg.appendChild(gDots);
+    const missing = [...names.keys()].filter((n) => !MAP.paths[n]);
+    host.innerHTML = "";
+    const bar = document.createElement("div");
+    bar.className = "cm-bar";
+    bar.innerHTML = `<span class="cm-hint">Click a country on the map, or use the menu. Grey countries are not in this panel.${missing.length ? ` Not drawn: ${missing.map(esc).join(", ")}.` : ""}</span>` +
+      `<button class="btn-link cm-toggle" aria-expanded="${S.mapShown}">${S.mapShown ? "Hide map" : "Show map"}</button>`;
+    host.appendChild(bar);
+    host.appendChild(svg);
+    // An SVG element has no .hidden property (that is HTMLElement's), so the attribute is set directly.
+    setHiddenAttr(svg, !S.mapShown);
+    svg.addEventListener("click", (ev) => {
+      const t = ev.target.closest("[data-country]");
+      if (t && names.has(t.dataset.country)) onSelect(names.get(t.dataset.country), t.dataset.country);
+    });
+    bar.querySelector(".cm-toggle").addEventListener("click", () => {
+      S.mapShown = !S.mapShown;
+      document.querySelectorAll(".country-map .cm-svg").forEach((sv) => setHiddenAttr(sv, !S.mapShown));
+      document.querySelectorAll(".country-map .cm-toggle").forEach((b) => { b.textContent = S.mapShown ? "Hide map" : "Show map"; b.setAttribute("aria-expanded", String(S.mapShown)); });
+    });
+    attachMatrixTooltip(host);
+  }
+  const selName = selected === null || selected === undefined ? null : [...names.entries()].find(([, v]) => String(v) === String(selected));
+  host.querySelectorAll("[data-country]").forEach((n) => n.classList.toggle("cm-sel", !!selName && n.dataset.country === selName[0]));
 }
