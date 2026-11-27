@@ -1,12 +1,12 @@
-/* AIM-3D Explorer, static results explorer. BUILD v40 (2026-11-26)
+/* AIM-3D Explorer, static results explorer. BUILD v41 (2026-11-27)
    v3 release: the aggregate democracy index is gone; edges carry signs; the
    matrix follows an exported order; forecasts come from one neural
    forecaster; dynamics are what-if responses from that forecaster.
    The portal reads committed files only and computes no statistics. */
 "use strict";
 
-const BUILD = "v40";
-const BUILD_DATE = "2026-11-26";
+const BUILD = "v41";
+const BUILD_DATE = "2026-11-27";
 
 /* Panel ids are kept as before for the UI; data directories use the short
    names the v3 export writes. */

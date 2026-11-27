@@ -10,6 +10,9 @@ world-atlas 2.0.2 (countries-50m.json, TopoJSON, public domain). Run:
 What the script does:
   * decodes the TopoJSON arcs to longitude/latitude polygons;
   * drops Antarctica;
+  * splits any ring that crosses the antimeridian (Chukotka and Wrangel
+    Island in Russia, and Fiji) into a piece on each side, so that no edge is
+    drawn across the whole map;
   * renames features to the names the portal's data files use (ALIASES);
   * simplifies each ring (Douglas-Peucker, 0.04 degree) and drops islets
     under 0.01 square degree except a feature's largest piece;
@@ -72,6 +75,51 @@ def area(r):
         s += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]
     return abs(s) / 2
 
+def unwrap(ring):
+    """Make consecutive longitudes continuous (no jump over 180 degrees)."""
+    out = [list(ring[0])]
+    for lon, lat in ring[1:]:
+        prev = out[-1][0]
+        while lon - prev > 180: lon -= 360
+        while prev - lon > 180: lon += 360
+        out.append([lon, lat])
+    return out
+
+def clip_half(ring, bound, keep_left):
+    """Sutherland-Hodgman clip of a closed ring against lon = bound."""
+    inside = (lambda p: p[0] <= bound) if keep_left else (lambda p: p[0] >= bound)
+    out = []
+    n = len(ring)
+    for i in range(n):
+        cur, prev = ring[i], ring[i - 1]
+        if i == 0: prev = ring[-2] if ring[0] == ring[-1] else ring[-1]
+        ci, pi = inside(cur), inside(prev)
+        if ci:
+            if not pi:
+                t = (bound - prev[0]) / (cur[0] - prev[0]); out.append([bound, prev[1] + t * (cur[1] - prev[1])])
+            out.append(list(cur))
+        elif pi:
+            t = (bound - prev[0]) / (cur[0] - prev[0]); out.append([bound, prev[1] + t * (cur[1] - prev[1])])
+    if out and out[0] != out[-1]: out.append(list(out[0]))
+    return out if len(out) >= 4 else []
+
+def split_antimeridian(ring):
+    """Return a list of rings, none of which crosses the antimeridian."""
+    if not any(abs(a[0] - b[0]) > 180 for a, b in zip(ring, ring[1:])):
+        return [ring]
+    u = unwrap(ring)
+    lo, hi = min(p[0] for p in u), max(p[0] for p in u)
+    pieces = []
+    if hi > 180:
+        pieces.append(clip_half(u, 180, True))
+        pieces.append([[p[0] - 360, p[1]] for p in clip_half(u, 180, False)])
+    elif lo < -180:
+        pieces.append(clip_half(u, -180, False))
+        pieces.append([[p[0] + 360, p[1]] for p in clip_half(u, -180, True)])
+    else:
+        pieces.append(u)
+    return [r for r in pieces if r]
+
 def dp(pts, tol):
     if len(pts) < 5: return pts
     def perp(p, a, b):
@@ -102,13 +150,17 @@ def main(src):
         rnd = lambda p: [round(p[0], 2), round(p[1], 2)]
         clean = []
         for poly in polys:
-            rings = []
-            for rg in poly:
-                q = [rnd(p) for p in rg]; d = [q[0]]
-                for p in q[1:]:
-                    if p != d[-1]: d.append(p)
-                if len(d) >= 4: rings.append(d)
-            if rings: clean.append(rings)
+            # outer ring first; a ring that crosses the antimeridian becomes two polygons
+            outers = split_antimeridian([list(p) for p in poly[0]])
+            holes = poly[1:]
+            for oi, outer in enumerate(outers):
+                rings = []
+                for rg in [outer] + (list(holes) if oi == 0 else []):
+                    q = [rnd(p) for p in rg]; d = [q[0]]
+                    for p in q[1:]:
+                        if p != d[-1]: d.append(p)
+                    if len(d) >= 4: rings.append(d)
+                if rings: clean.append(rings)
         if not clean: continue
         amax = max(area(p[0]) for p in clean)
         big = max(clean, key=lambda p: area(p[0]))[0]

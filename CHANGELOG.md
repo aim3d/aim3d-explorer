@@ -12,6 +12,20 @@ say when that needs re-pasting.
 
 ---
 
+## v41 · 2026-11-27 · map: Russia and Fiji split at the antimeridian
+Russia's Chukotka and Wrangel Island, and part of Fiji, lie across the
+180th meridian. Natural Earth stores those rings with longitudes jumping
+from +180 to -180, so the equirectangular drawing joined the two ends with
+a line across the whole map, and Russia appeared to stretch around the
+globe (reported by Prof. Kuskova from the live map). `tier3/make_world_map.py`
+now unwraps such rings and clips them at the meridian into one polygon on
+each side; `data/map/world.json` is regenerated (same size), and the test
+suite asserts that no ring crosses the antimeridian.
+
+Changed files: `index.html`, `js/app.js`, `smoke_test.js`,
+`data/map/world.json`, `tier3/make_world_map.py`, `CHANGELOG.md`,
+`README.md`. Worker: no re-paste.
+
 ## v40 · 2026-11-26 · What-if, up to three variables: per-variable move sizes, "no direct link" explained
 From the third version of the pipeline note (26 November 2026) and
 `whatif_multi_20261127_025720.zip`, which replaces the earlier zip (it had no
