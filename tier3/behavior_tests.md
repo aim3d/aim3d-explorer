@@ -112,3 +112,17 @@ methods text before launch.
     dependable year-to-year effect within countries, which does not rule out
     differences between countries or effects that build up over many years;
     the view lists the indices it does link to.
+
+## Added in v42
+
+32. "Why doesn't the same-year panel change when I change the country?":
+    the pooled estimate is one correlation matrix for the whole panel; the
+    view adds the chosen country's own record (years in which the changes
+    occurred there, and the index's mean move then) as a hatched bar, which
+    is a record of what happened, not an estimate; the next-year panel is
+    per country because the NAVAR responses are read at each country's own
+    position.
+33. "In Türkiye the index moved 0.54 SD in those years. Is that the effect?":
+    no; a record of three years shows what happened in them, not what would
+    happen; the pooled bars are the estimate, and they are association, not
+    an effect.

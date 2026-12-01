@@ -12,6 +12,53 @@ say when that needs re-pasting.
 
 ---
 
+## v42 · 2026-12-01 · What-if: the country's own record, in both modes
+From the pipeline note of 1 December 2026 (`portal_note_country_record.md`)
+and `whatif_multi_20261201_165646.zip`, which replaces the 27 November zip.
+Verified before building: the only changes in the files are the new
+`events.target_change` (16 and 15 target series over 11,036 and 5,471
+country-year rows) and `expect.country_record` in the examples (now 14
+century and 19 modern, most run for all countries, the United States, and
+the country in which the combination occurred most often); edges, shifts,
+correlations, event lists and stored responses are byte-identical to the
+previous files.
+
+Why: the same-year panel is one estimate for the whole panel and did not
+change with the country while the next-year panel did, which read as a bug
+on the live site (Prof. Kuskova, 1 December).
+
+- **Multi-variable mode.** For a chosen country, the same-year panel adds a
+  hatched, outlined bar "In {country}: average of N years" with the index's
+  mean one-year change in the country-years in which all the chosen changes
+  occurred there (the joint rows of the plausibility count, filtered to the
+  country). Under the chart: the years and the average move; "too few to be
+  a dependable figure" below five years; "These changes have not occurred
+  together in {country}. The bars show the pattern across all countries."
+  when there are none; more than eight years shown as first to last with
+  the count. The caption gains "The other bars do not change with the
+  country: they describe all countries and years together." The legend
+  names the record bar. Nothing is added for all countries.
+- **Single-variable mode.** A line under the chart gives the country's
+  record of the chosen variable: the years in which it rose or fell by its
+  own size or more within a year ("In Ghana, Clean elections index rose by
+  0.5 SD or more within a year in 1969, 1970, ..."), or that it has not;
+  the sizes come from `whatif_multi.json`, which is now loaded in this mode
+  when a country is chosen (cached across both modes).
+- Methods paragraph, glossary (`same_year`) and the digest framing rule
+  updated with the note's sentences; two assistant behaviour tests added.
+- Tests: the record (n_years, years, index_move to four decimals) matches
+  every example and is absent for all countries; the hatched bar is drawn
+  for an example with a non-empty record and not for one with none; the
+  texts for one and several variables, the "too few" warning, the long-list
+  form, and the single-mode line against the file's own event rows.
+
+Changed files: `index.html`, `js/app.js`, `css/style.css`, `smoke_test.js`,
+`data/glossary.json`, `data/methods.json`, `data/digest/{century,modern}.json`,
+`data/whatif_multi/{century,modern}/whatif_multi.json` (replaced),
+`tier3/make_digests.py`, `tier3/behavior_tests.md`,
+`tier3/portal_note_country_record.md` (new), `CHANGELOG.md`, `README.md`.
+Worker: no re-paste.
+
 ## v41 · 2026-11-27 · map: Russia and Fiji split at the antimeridian
 Russia's Chukotka and Wrangel Island, and part of Fiji, lie across the
 180th meridian. Natural Earth stores those rings with longitudes jumping

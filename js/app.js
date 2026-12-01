@@ -1,12 +1,12 @@
-/* AIM-3D Explorer, static results explorer. BUILD v41 (2026-11-27)
+/* AIM-3D Explorer, static results explorer. BUILD v42 (2026-12-01)
    v3 release: the aggregate democracy index is gone; edges carry signs; the
    matrix follows an exported order; forecasts come from one neural
    forecaster; dynamics are what-if responses from that forecaster.
    The portal reads committed files only and computes no statistics. */
 "use strict";
 
-const BUILD = "v41";
-const BUILD_DATE = "2026-11-27";
+const BUILD = "v42";
+const BUILD_DATE = "2026-12-01";
 
 /* Panel ids are kept as before for the UI; data directories use the short
    names the v3 export writes. */
@@ -1699,6 +1699,31 @@ async function renderWhatIf() {
   }
   $("wi-status").hidden = true; $("wi-charts").hidden = false;
   drawWhatIfBars(drawn, byId, label, isAll, C, outside);
+  renderSingleRecord(isAll ? null : S.wiCountry, src, S.wiDir, label, C ? C.name : "");
+}
+
+/* The country's own record of the chosen variable, under the single-variable
+   chart (note of 1 December 2026): the years in which it moved by its own
+   size or more, from the event lists in whatif_multi.json. */
+async function renderSingleRecord(country, src, dir, label, cName) {
+  const elr = $("wi-record");
+  if (country === null) { elr.hidden = true; elr.textContent = ""; return; }
+  const M = await loadWhatIfMulti(S.panel);
+  // the selection may have changed while the file loaded
+  if (!M || S.wiCountry !== country || S.wiSource !== src || S.wiDir !== dir) { if (!M) { elr.hidden = true; elr.textContent = ""; } return; }
+  const i = M.nodes.indexOf(src);
+  const size = i >= 0 ? wmShift(M, i, dir === "rise" ? 1 : -1) : null;
+  const verb = dir === "rise" ? "rose" : "fell", verbPP = dir === "rise" ? "risen" : "fallen";
+  elr.hidden = false;
+  if (i < 0 || size === null) {
+    elr.textContent = `No country has a record of at least twenty one-year moves of this kind for ${label}.`;
+    return;
+  }
+  const rows = (M.events[dir][i] || []).filter((r) => String(M.events.row_country[r]) === String(country)).sort((a, b) => M.events.row_year[a] - M.events.row_year[b]);
+  const years = rows.map((r) => M.events.row_year[r]);
+  elr.textContent = years.length
+    ? `In ${cName}, ${label} ${verb} by ${fmtShift(size)} SD or more within a year in ${yearsText(years)}.`
+    : `In ${cName}, ${label} has not ${verbPP} by ${fmtShift(size)} SD or more within a single year.`;
 }
 
 function drawWhatIfBars(drawn, byId, label, isAll, C, outside) {
@@ -1847,6 +1872,18 @@ function computeMulti(M, target, picks, country, majority) {
   const cuts = M.label_cuts || [20, 5];
   const label = nJoint >= cuts[0] ? "often" : (nJoint >= cuts[1] ? "few" : "rare");
 
+  // The chosen country's own record (note of 1 December 2026): the joint
+  // country-years that belong to it, and the index's mean one-year change in them.
+  let record = null;
+  if (country !== "all" && joint && M.events.target_change) {
+    const t = M.targets.indexOf(target);
+    const rows = [...joint].filter((r) => String(M.events.row_country[r]) === String(country))
+      .sort((a, b) => M.events.row_year[a] - M.events.row_year[b]);
+    const tc = M.events.target_change[t] || [];
+    const move = rows.length ? rows.reduce((acc, r) => acc + tc[r], 0) / rows.length / M.scale : null;
+    record = { n_years: rows.length, years: rows.map((r) => M.events.row_year[r]), index_move: move };
+  }
+
   // Step 2: same year, each variable alone.
   const alone = S_.map((i, k) => sd[y] * corr(y, i) * d[k] / sd[i]);
 
@@ -1873,7 +1910,14 @@ function computeMulti(M, target, picks, country, majority) {
   const sum = anyOutside ? null : direct.reduce((a, r) => a + r.v, 0);
   // Where a chosen variable has no edge into the index: the indices it does link to.
   const linksTo = picks.map((p) => M.edges.filter((ed) => ed.source === p.id && (ed.consensus || majority) && M.targets.includes(ed.target)).map((ed) => ed.target));
-  return { nJoint, label, alone, together, shared, direct, sum, anyOutside, shifts: d, linksTo };
+  return { nJoint, label, alone, together, shared, direct, sum, anyOutside, shifts: d, linksTo, record };
+}
+
+/* "1909, 1950 and 1984", or "1995 to 2021 (12 years)" when longer than eight. */
+function yearsText(years) {
+  if (years.length > 8) return `${years[0]} to ${years[years.length - 1]} (${years.length} years)`;
+  if (years.length === 1) return String(years[0]);
+  return years.slice(0, -1).join(", ") + " and " + years[years.length - 1];
 }
 
 function wmLabelOf(id) {
@@ -1994,7 +2038,21 @@ function drawMultiPanels(M, res) {
   // Same-year panel: each alone, then together
   const sameRows = picks.map((p, k) => ({ label: wmLabelOf(p.id), sub: `${p.dir > 0 ? "higher" : "lower"} by ${sizeOf(k)} SD, alone`, v: res.alone[k], kind: "value" }));
   if (many) sameRows.push({ label: "All together", sub: "overlap counted once", v: res.together, kind: "value", strong: true });
+  const rec = res.record;
+  if (rec && rec.n_years > 0) sameRows.push({ label: `In ${cName}`, sub: `average of ${rec.n_years} year${rec.n_years === 1 ? "" : "s"}`, v: rec.index_move, kind: "value", record: true, strong: true });
   drawMultiBars($("wm-same-chart"), sameRows, { unit: "Same-year move, in standard deviations of the index" });
+  // The country's record, in words, under the same-year chart.
+  const recEl = $("wm-record");
+  if (!rec) { recEl.hidden = true; recEl.textContent = ""; }
+  else if (rec.n_years > 0) {
+    recEl.hidden = false;
+    recEl.textContent = `In ${cName}, ${many ? "all of these changes" : "this change"} occurred in ${yearsText(rec.years)}. ` +
+      `${tgtLabel} moved by ${fmt(rec.index_move, 3)} SD on average in ${rec.n_years === 1 ? "that year" : "those years"}.` +
+      (rec.n_years < 5 ? ` This is a record of ${rec.n_years} year${rec.n_years === 1 ? "" : "s"}, too few to be a dependable figure.` : "");
+  } else {
+    recEl.hidden = false;
+    recEl.textContent = `${many ? "These changes have" : "This change has"} not occurred${many ? " together" : ""} in ${cName}. The bars show the pattern across all countries.`;
+  }
 
   // Next-year panel: each direct, then the sum
   const nextRows = picks.map((p, k) => {
@@ -2014,7 +2072,8 @@ function drawMultiPanels(M, res) {
     : "";
   $("wm-same-note").textContent =
     `How ${tgtLabel} has moved in the same year as changes like these (${changeWords.join(", ")}), across all countries and years. ` +
-    "This describes what tends to happen together. It does not say that one causes the other. Most years nothing moves, so this reflects the years in which something did." + sharedTxt;
+    "This describes what tends to happen together. It does not say that one causes the other. Most years nothing moves, so this reflects the years in which something did." + sharedTxt +
+    (rec ? " The other bars do not change with the country: they describe all countries and years together." : " These bars do not change with the country: they describe all countries and years together.");
   const noLink = res.direct.filter((r) => r.kind === "nolink").length;
   const outside = res.direct.filter((r) => r.kind === "outside").length;
   const noise = res.direct.filter((r) => r.kind === "value" && Math.abs(r.v) < WI_NOISE).length;
@@ -2046,6 +2105,7 @@ function drawMultiPanels(M, res) {
     `<span class="key"><span class="key-band" style="background:${SIGN.pos};opacity:.85"></span>index rises</span>` +
     `<span class="key"><span class="key-band" style="background:${SIGN.neg};opacity:.85"></span>index falls</span>` +
     `<span class="key"><span class="key-line" style="border-color:#8a93a5"></span>no measurable response (below ${WI_NOISE} SD)</span>` +
+    (rec && rec.n_years > 0 ? `<span class="key"><span class="key-band key-band-record"></span>the country's own record, not an estimate</span>` : "") +
     `<span class="key">the two panels have separate axes</span>`;
 }
 
@@ -2091,7 +2151,18 @@ function drawMultiBars(svg, rows, opts) {
       return;
     }
     const col = r.v >= 0 ? SIGN.pos : SIGN.neg;
-    svg.appendChild(el("rect", { x: Math.min(x(0), x(r.v)), y: y - rowH * 0.3, width: Math.max(1, Math.abs(x(r.v) - x(0))), height: rowH * 0.6, fill: col, opacity: r.consensus === false ? 0.45 : 0.85, "data-tip": tip }));
+    if (r.record) {
+      // A record, not an estimate: outlined and hatched in the sign colour.
+      const pid = `hatch-${r.v >= 0 ? "pos" : "neg"}`;
+      if (!svg.querySelector(`#${pid}`)) {
+        const defs = el("defs"); const pat = el("pattern", { id: pid, width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" });
+        pat.appendChild(el("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: col, "stroke-width": 2, opacity: 0.7 }));
+        defs.appendChild(pat); svg.insertBefore(defs, svg.firstChild);
+      }
+      svg.appendChild(el("rect", { x: Math.min(x(0), x(r.v)), y: y - rowH * 0.3, width: Math.max(1, Math.abs(x(r.v) - x(0))), height: rowH * 0.6, fill: `url(#${pid})`, stroke: col, "stroke-width": 1.5, class: "bar-record", "data-tip": tip + "\nThe country's own record: what happened, not an estimate of what would happen." }));
+    } else {
+      svg.appendChild(el("rect", { x: Math.min(x(0), x(r.v)), y: y - rowH * 0.3, width: Math.max(1, Math.abs(x(r.v) - x(0))), height: rowH * 0.6, fill: col, opacity: r.consensus === false ? 0.45 : 0.85, "data-tip": tip }));
+    }
     svg.appendChild(el("text", { x: r.v >= 0 ? x(r.v) + 5 : x(r.v) - 5, y: y + 3.5, "text-anchor": r.v >= 0 ? "start" : "end", "font-size": 10, fill: "#6b7486", "font-family": "IBM Plex Mono, monospace" }, fmt(r.v, 3)));
   });
   attachMatrixTooltip(svg.parentElement);
